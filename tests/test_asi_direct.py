@@ -42,6 +42,26 @@ def request(url, token, **overrides):
         client.close()
 
 
+def test_relay_delivers_rejections_for_large_requests_without_parsing_them(monkeypatch):
+    calls = []
+    monkeypatch.setattr(asi_direct, "ask", lambda *a: calls.append(a) or "ok")
+    with asi_direct.relay(5) as (url, token, done):
+        parsed = urlsplit(url)
+        for auth, status in [("wrong", 401), (token, 400), (token, 409)]:
+            if status == 409:
+                assert request(url, token)[0] == 200 and done.wait(1)
+            client = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=5)
+            try:
+                client.request("POST", "/v1/chat/completions", b"!" * 262144,
+                               {"Authorization": "Bearer " + auth})
+                response = client.getresponse()
+                assert response.status == status
+                assert token.encode() not in response.read()
+            finally:
+                client.close()
+        assert len(calls) == 1
+
+
 def test_relay_has_finite_authenticated_text_requests(monkeypatch):
     asked = []
     monkeypatch.setattr(asi_direct, "ask", lambda *a: asked.append(a) or "print(1)")

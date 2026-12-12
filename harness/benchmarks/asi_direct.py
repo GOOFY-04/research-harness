@@ -91,6 +91,23 @@ def relay(seconds, count=1):
 
         def do_POST(self):
             nonlocal accepted
+            # Closing a socket with a pending POST body can reset the connection
+            # on Windows before the client receives a 401 or 409. Consume only
+            # bounded, unambiguous bodies. Parse JSON only after authentication.
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) != 1 or "Transfer-Encoding" in self.headers:
+                return self.send_error(413)
+            if not re.fullmatch(r"[0-9]{1,10}", lengths[0].strip()):
+                return self.send_error(400)
+            length = int(lengths[0])
+            if not 0 < length <= MAX_BYTES:
+                return self.send_error(413)
+            try:
+                raw = self.rfile.read(length)
+            except TimeoutError:
+                return self.send_error(408)
+            if len(raw) != length:
+                return self.send_error(400)
             if self.path != "/v1/chat/completions":
                 return self.send_error(404)
             auth = self.headers.get("Authorization", "").encode("utf-8")
@@ -99,10 +116,7 @@ def relay(seconds, count=1):
             if accepted >= count:
                 return self.send_error(409)
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= MAX_BYTES or self.headers.get("Transfer-Encoding"):
-                    return self.send_error(413)
-                messages = _messages(json.loads(self.rfile.read(length)))
+                messages = _messages(json.loads(raw))
             except (ValueError, RecursionError):
                 return self.send_error(400)
             # HTTPServer serializes requests. Do not retry a failed conversation.
