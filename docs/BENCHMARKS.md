@@ -97,6 +97,31 @@ python main.py --config configs/conversation.yaml benchmark --suite asi \
 
 再次使用 `--development` 时，框架核对匿名任务标识、提示层级、提示原文、可见数据和已收集的产物摘要。匹配后只把旧代码作为文本提供给对话。没有匹配记录时仍可使用分数反馈。摘要用于排查误配，无法证明记录来源可信。上游若重新编码 CSV 或数组，文件摘要可能发生变化。
 
+## 用 ASI-Bench 原生 Docker 沙箱做单轮实验
+
+上游自定义命令无法选择 `--sandbox os`。需要记录 Docker 执行环境时，可使用上游 `direct_llm` 适配器。它每题只发送一次提示，直接执行对话给出的 Python 程序。这里没有多轮工具调用、`--verify` 或开发集反馈。上游在主机端调用本地回环接口，容器内仅运行候选程序。
+
+在安装 ASI-Bench CLI 的 Linux Python 环境里运行以下命令。先启动 Docker，准备上游任务镜像并设置前述 `HARNESS_CONVERSATION_DIR`。用同一数据版本准备实例，在另一个终端按前述方式读取请求并逐一回复。每次回复仅提供一个 Python 围栏代码块。这条路径不需要 `FINISH`。
+
+```bash
+python -m harness.benchmarks.asi_direct \
+  --instances-dir "$INSTANCES" --tasks-dir "$ASI_REPO/tasks" \
+  --task computer_science.euclidean_tsp_tour_optimization \
+  --task computer_science.max3sat_assignment_optimization \
+  --prompt-level b4 --output-dir "$NEW_RUN" --timeout 600
+```
+
+每个 `--task` 选择一个实例和一个提示层级。请使用全新目录。命令启动仅监听 127.0.0.1 的临时端口，将一次性凭证作为环境变量传给本地子进程。只接受限定次数的纯文本请求。上游元数据中的 `openai/` 前缀指定传输协议。模型名 `current-conversation` 是本地标签，无法核实供应商模型身份或用量。上游记录的零 token 或零费用表示缺少计量数据。容器内的代码无外部网络出口。结束时程序检查每题的执行状态、单次非空回答、Docker 镜像摘要和网络隔离记录。
+
+该命令只生成结果，未提供联网提交功能。公开 `seed31415` 使用前述本地评分器。对 `seed42`，可以另外运行下列上游命令生成本地待审文件。包内含求解器代码及运行元数据，需妥善保管。成功打包只能确认通过本地格式检查。正式参评资格、账户认证和私有评分见 [上游提交说明](https://asibench.apexin.ai/docs/submission/)。
+
+```bash
+asibench submit --results-dir "$NEW_RUN" --no-upload \
+  --benchmark-repo Apexintelligence-AI/ASI-Bench-seed42 \
+  --output "$PRIVATE_DIR/seed42.tar.gz" \
+  --note "Supervised local conversation relay. Provider identity and usage unverified."
+```
+
 ## 复核 ResearchGym 持续学习实验
 
 用上游 `grade.py` 分别汇总两种方法的相同数据表。每次把 `--json-out` 指向对应日志目录下的 JSON 文件。每份 `.log` 只记录一次运行，包含一行 `seed: 1992` 之类的种子声明和一行 `nb_tasks: 10` 之类的阶段数声明。每个阶段依次写入 `CNN: {'total': 89.5}` 和 `Average Accuracy (CNN): 89.5`，后者使用从第一阶段至当前阶段的未舍入均值。支持 CIFAR100、CUB200、ImageNet-A 和 ImageNet-R 的上游表结构。
