@@ -198,6 +198,23 @@ def test_unpaired_comparison(tmp_path, row, reason):
     assert not comparison["improved_without_regression"]
 
 
+@pytest.mark.parametrize("flag", [
+    {"scorer_internal_error": True}, {"evaluator_unavailable": True},
+    {"evaluator_status": "unavailable"}, {"failure_kind": "evaluator_unavailable"},
+])
+def test_completed_row_with_unavailable_nested_evaluator(tmp_path, flag):
+    incomplete = result(0)
+    incomplete["score_results"][0]["details"]["raw_multimodal"] = flag
+    baseline = report(tmp_path / "before", incomplete)
+    candidate = report(tmp_path / "after", result(25))
+    compared = feedback.compare(baseline, candidate)
+    assert compared["total_delta"] is None and not compared["improved_without_regression"]
+    assert compared["excluded"][0]["reason"] == "unscored"
+    # A real zero with a working evaluator must still count.
+    report(baseline, result(0))
+    assert feedback.compare(baseline, candidate)["total_delta"] == 25
+
+
 def test_development_comparison(tmp_path):
     before = report(tmp_path / "before", result(25), result(75, attempt=2))
     after = report(tmp_path / "after", result(50), result(75, attempt=2))

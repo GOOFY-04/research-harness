@@ -28,8 +28,22 @@ def _number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def _evaluator_failed(value):
+    """Custom scorers can bury an unavailable judge under a completed parent."""
+    if isinstance(value, list):
+        return any(_evaluator_failed(item) for item in value)
+    if not isinstance(value, dict):
+        return False
+    if (value.get("scorer_internal_error") is True or value.get("evaluator_unavailable") is True
+            or value.get("evaluator_status") == "unavailable"
+            or value.get("failure_kind") == "evaluator_unavailable"):
+        return True
+    return any(_evaluator_failed(item) for item in value.values() if isinstance(item, (dict, list)))
+
+
 def _scored(row):
-    if row.get("evaluation_status") != "completed" or row.get("scorer_internal_error") is not False:
+    if (row.get("evaluation_status") != "completed" or row.get("scorer_internal_error") is not False
+            or _evaluator_failed(row)):
         return False
     score, total = row.get("final_score"), row.get("max_score")
     if not all(_number(x) for x in (score, total)):
