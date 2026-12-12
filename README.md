@@ -1,5 +1,7 @@
 # research-harness
 
+针对有明确评测指标的任务，可以用 `python main.py autoresearch run` 在固定预算内迭代参数或程序。框架记录每个候选、实测值和晋级依据，支持独立留出评测。用法、跨场景对照结果和 Autoresearch Bench 计分口径见[自主实验说明](docs/AUTORESEARCH.md)。
+
 ## 一键部署
 
 在仓库根目录执行一条命令，即可创建或复用 Python 虚拟环境、安装依赖、创建 `.env`、克隆或快进更新私有 OpenCode fork、安装 Bun 依赖、运行集成检查并启动研究 CLI：

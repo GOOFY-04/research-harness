@@ -1,0 +1,696 @@
+{
+  "kind": "local_development_experiment",
+  "python": "3.12.3",
+  "proposer": "discrete",
+  "seeds": [
+    11,
+    23,
+    37
+  ],
+  "candidate_budget": 18,
+  "search_seconds_limit": 240,
+  "task_hashes": {
+    "enwik8": "f11b2754c648dc67fae48b48e6fae22c842ec723fcdab03ef3b712528b373b05",
+    "gaussian": "b708dcce13c38c8485098564835ad82749af1bac136882885160db2b082a7900"
+  },
+  "groups": [
+    {
+      "task": "enwik8",
+      "policy": "random",
+      "metric": "bits_per_byte",
+      "direction": "minimize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 2.9819132486979165,
+      "selected_mean": 2.6172078450520835
+    },
+    {
+      "task": "enwik8",
+      "policy": "iterative",
+      "metric": "bits_per_byte",
+      "direction": "minimize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 2.9819132486979165,
+      "selected_mean": 2.6172078450520835
+    },
+    {
+      "task": "enwik8",
+      "policy": "evolution",
+      "metric": "bits_per_byte",
+      "direction": "minimize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 2.9819132486979165,
+      "selected_mean": 2.6172078450520835
+    },
+    {
+      "task": "enwik8",
+      "policy": "adaptive",
+      "metric": "bits_per_byte",
+      "direction": "minimize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 2.9819132486979165,
+      "selected_mean": 2.6172078450520835
+    },
+    {
+      "task": "gaussian",
+      "policy": "random",
+      "metric": "psnr_db",
+      "direction": "maximize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 34.44834735331605,
+      "selected_mean": 39.062332310496096
+    },
+    {
+      "task": "gaussian",
+      "policy": "iterative",
+      "metric": "psnr_db",
+      "direction": "maximize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 34.44834735331605,
+      "selected_mean": 34.56721403557986
+    },
+    {
+      "task": "gaussian",
+      "policy": "evolution",
+      "metric": "psnr_db",
+      "direction": "maximize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 34.44834735331605,
+      "selected_mean": 39.338877312297605
+    },
+    {
+      "task": "gaussian",
+      "policy": "adaptive",
+      "metric": "psnr_db",
+      "direction": "maximize",
+      "valid_runs": 3,
+      "runs": 3,
+      "baseline_mean": 34.44834735331605,
+      "selected_mean": 39.56632173070137
+    }
+  ],
+  "runs": [
+    {
+      "task": "enwik8",
+      "policy": "random",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 7.078,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "random",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 22,
+      "accepted": 4,
+      "stop": "trial budget reached",
+      "search_seconds": 7.486,
+      "selected_id": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "random",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 6.668,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "iterative",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 3,
+      "stop": "trial budget reached",
+      "search_seconds": 6.905,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "iterative",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 3,
+      "stop": "trial budget reached",
+      "search_seconds": 6.795,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "iterative",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 22,
+      "accepted": 4,
+      "stop": "trial budget reached",
+      "search_seconds": 6.887,
+      "selected_id": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "evolution",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 3,
+      "stop": "trial budget reached",
+      "search_seconds": 6.664,
+      "selected_id": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "evolution",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 6.09,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "evolution",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 6.177,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "adaptive",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 3,
+      "stop": "trial budget reached",
+      "search_seconds": 6.721,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "adaptive",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 3,
+      "stop": "trial budget reached",
+      "search_seconds": 6.106,
+      "selected_id": "d17d9e59176f0c8fc5a1fcff0452111e51f0f76b80875b8d9a130c97c65b7079",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "enwik8",
+      "policy": "adaptive",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 22,
+      "accepted": 4,
+      "stop": "trial budget reached",
+      "search_seconds": 6.842,
+      "selected_id": "86db86d781d72b0571cb77aa8622b4df64c12e7c24779a4f5876b27d8b4a35e9",
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "random",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 23,
+      "accepted": 5,
+      "stop": "trial budget reached",
+      "search_seconds": 9.327,
+      "selected_id": "a6c59b61042317380c92dd99f8478787cc145128d579302c29aab9428109f667",
+      "baseline": 34.44834735331605,
+      "selected": 40.78457603013815,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "random",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 8.254,
+      "selected_id": "10074fdfa07f7b57b6f438583ad45ea0d4d76eeb4118ad3e82b40b8cfd4db4cf",
+      "baseline": 34.44834735331605,
+      "selected": 41.954073548034096,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "random",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 19,
+      "accepted": 1,
+      "stop": "trial budget reached",
+      "search_seconds": 7.614,
+      "selected_id": "14bcf8d0e080e035afb19c58c8dcd3054fcda990157edb1af57e9749dab6b996",
+      "baseline": 34.44834735331605,
+      "selected": 34.44834735331605,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "iterative",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 7.907,
+      "selected_id": "8a49be0211effdfc15dec647821b8903bca032a509287cb7bfd30a4e2842f61c",
+      "baseline": 34.44834735331605,
+      "selected": 34.56721403557986,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "iterative",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 8.01,
+      "selected_id": "8a49be0211effdfc15dec647821b8903bca032a509287cb7bfd30a4e2842f61c",
+      "baseline": 34.44834735331605,
+      "selected": 34.56721403557986,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "iterative",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 8.351,
+      "selected_id": "8a49be0211effdfc15dec647821b8903bca032a509287cb7bfd30a4e2842f61c",
+      "baseline": 34.44834735331605,
+      "selected": 34.56721403557986,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "evolution",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 24,
+      "accepted": 4,
+      "stop": "trial budget reached",
+      "search_seconds": 9.567,
+      "selected_id": "d843d473d2f1694a59ba3e900c907a0e00f01b25020c8f8c4bfa932c5d908269",
+      "baseline": 34.44834735331605,
+      "selected": 40.00691926499991,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "evolution",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 8.607,
+      "selected_id": "03d04f5765842dfefb5742de10b7bcebfc5738fb8d2e85ee6d8dd119c318a223",
+      "baseline": 34.44834735331605,
+      "selected": 37.87073793762034,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "evolution",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 20,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 8.885,
+      "selected_id": "4da8c1f3bda5ac39560570d5bfa41cade3daadd134cbd365403f1254557c1187",
+      "baseline": 34.44834735331605,
+      "selected": 40.13897473427256,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "adaptive",
+      "seed": 11,
+      "attempts": 18,
+      "public_evaluations": 24,
+      "accepted": 5,
+      "stop": "trial budget reached",
+      "search_seconds": 10.731,
+      "selected_id": "cf8316a571261f120ca38f84b28e7be492d43781e21c24570957598df9fe8a71",
+      "baseline": 34.44834735331605,
+      "selected": 37.571899704937046,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "adaptive",
+      "seed": 23,
+      "attempts": 18,
+      "public_evaluations": 21,
+      "accepted": 2,
+      "stop": "trial budget reached",
+      "search_seconds": 10.251,
+      "selected_id": "10074fdfa07f7b57b6f438583ad45ea0d4d76eeb4118ad3e82b40b8cfd4db4cf",
+      "baseline": 34.44834735331605,
+      "selected": 41.954073548034096,
+      "feasible": true
+    },
+    {
+      "task": "gaussian",
+      "policy": "adaptive",
+      "seed": 37,
+      "attempts": 18,
+      "public_evaluations": 24,
+      "accepted": 6,
+      "stop": "trial budget reached",
+      "search_seconds": 11.758,
+      "selected_id": "c4a159f6076d9160e7fd394066e94485b3afafd1a93b92f30ad7402b35d13cb3",
+      "baseline": 34.44834735331605,
+      "selected": 39.17299193913298,
+      "feasible": true
+    }
+  ],
+  "experiment_date": "2026-12-12",
+  "comparison_implementation_commit": "da15c3f929c3229d109d9f0350f1bf5f7ff9cbdd",
+  "implementation_after_recovery_fix": "4243595ee4351873447928e790317fb8959a535e",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "numpy": "2.2.5",
+  "model_runtime": {
+    "name": "llama.cpp",
+    "release": "b13170",
+    "quantization": "Q4_K_M",
+    "context_tokens": 8192,
+    "temperature": 0.2,
+    "server_seed": 11,
+    "max_output_tokens": 512,
+    "model_sha256": {
+      "qwen2.5-coder-0.5b-instruct-q4_k_m": "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32",
+      "qwen2.5-coder-1.5b-instruct-q4_k_m": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046"
+    }
+  },
+  "comparison_verified": {
+    "logs": 1110,
+    "trials": 432,
+    "holdout": 24
+  },
+  "model_probes": [
+    {
+      "id": "text-free-form",
+      "phase": "development iteration",
+      "task": "enwik8-block-compression",
+      "metric": "bits_per_byte",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "unrecorded": 8
+      },
+      "unique_candidates": 1,
+      "logs_verified": 6,
+      "accepted_after_baseline": 0,
+      "valid_new_development_evaluations": 0,
+      "baseline": 2.9819132486979165,
+      "selected": 2.9819132486979165,
+      "selected_id": "909020231573f557dbf4102c9600e0566d6115daa68588baaaab30015792403d"
+    },
+    {
+      "id": "text-shortlist-pilot",
+      "phase": "development iteration",
+      "task": "enwik8-block-compression",
+      "metric": "bits_per_byte",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 8,
+      "logs_verified": 24,
+      "accepted_after_baseline": 1,
+      "valid_new_development_evaluations": 7,
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "selected_id": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e"
+    },
+    {
+      "id": "ranking-json",
+      "phase": "development iteration",
+      "task": "synthetic-gaussian-ranking-program",
+      "metric": "psnr_db",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 1,
+      "logs_verified": 6,
+      "accepted_after_baseline": 0,
+      "valid_new_development_evaluations": 0,
+      "baseline": 34.44834735331605,
+      "selected": 34.44834735331605,
+      "selected_id": "6f7717faf8dec9e33073794ad7a5f22811862d5e3135fc0f691d65883c3b439f"
+    },
+    {
+      "id": "ranking-raw-in-json-context",
+      "phase": "development iteration",
+      "task": "synthetic-gaussian-ranking-program",
+      "metric": "psnr_db",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 3,
+      "logs_verified": 10,
+      "accepted_after_baseline": 0,
+      "valid_new_development_evaluations": 0,
+      "baseline": 34.44834735331605,
+      "selected": 34.44834735331605,
+      "selected_id": "6f7717faf8dec9e33073794ad7a5f22811862d5e3135fc0f691d65883c3b439f"
+    },
+    {
+      "id": "text-shortlist",
+      "phase": "release",
+      "task": "enwik8-block-compression",
+      "metric": "bits_per_byte",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 8,
+      "logs_verified": 24,
+      "accepted_after_baseline": 1,
+      "valid_new_development_evaluations": 7,
+      "baseline": 2.9819132486979165,
+      "selected": 2.6172078450520835,
+      "selected_id": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e"
+    },
+    {
+      "id": "ranking-small",
+      "phase": "release",
+      "task": "synthetic-gaussian-ranking-program",
+      "metric": "psnr_db",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-0.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 2,
+      "logs_verified": 8,
+      "accepted_after_baseline": 0,
+      "valid_new_development_evaluations": 1,
+      "baseline": 34.44834735331605,
+      "selected": 34.44834735331605,
+      "selected_id": "6f7717faf8dec9e33073794ad7a5f22811862d5e3135fc0f691d65883c3b439f"
+    },
+    {
+      "id": "ranking-1p5b",
+      "phase": "release",
+      "task": "synthetic-gaussian-ranking-program",
+      "metric": "psnr_db",
+      "settings": {
+        "strategy": "adaptive",
+        "seed": 11,
+        "trials": 8,
+        "seconds": 480.0,
+        "proposer": "model",
+        "model": "qwen2.5-coder-1.5b-instruct-q4_k_m",
+        "warm_start": null
+      },
+      "source_counts": {
+        "baseline": 1,
+        "model": 7
+      },
+      "unique_candidates": 4,
+      "logs_verified": 12,
+      "accepted_after_baseline": 0,
+      "valid_new_development_evaluations": 0,
+      "baseline": 34.44834735331605,
+      "selected": 34.44834735331605,
+      "selected_id": "6f7717faf8dec9e33073794ad7a5f22811862d5e3135fc0f691d65883c3b439f",
+      "resume_note": "A provider length stop interrupted the run. It resumed with finite-output recovery using the original checkpoint, time limit, candidate budget and cached measurements."
+    }
+  ],
+  "whole_corpus": {
+    "kind": "local_whole_corpus_check",
+    "corpus": "enwik8",
+    "sha256": "2b49720ec4d78c3c9fabaee6e4179a5e997302b3a70029f30f2d582218c024a8",
+    "input_bytes": 100000000,
+    "candidate": "ec2c054a6fb54ee3989dca7f81966217e1f110267668d896ca6f7d15f8083a5e",
+    "runs": [
+      {
+        "role": "baseline",
+        "parameters": {
+          "codec": "zlib",
+          "level": 6,
+          "layout": "plain"
+        },
+        "encoded_bytes": 36548923,
+        "packet_sha256": "040477e0321346bd38791d4145459dd4f0c21b316ff1999601986fc01010c8a2",
+        "bits_per_byte": 2.92391384,
+        "exact_roundtrip": true,
+        "elapsed_seconds": 8.828
+      },
+      {
+        "role": "incumbent",
+        "parameters": {
+          "codec": "bz2",
+          "level": 9,
+          "layout": "plain"
+        },
+        "encoded_bytes": 29008760,
+        "packet_sha256": "2820dd30813905f7f2a121ebd48b14383d7e57042dbc88b41689d4d6e5237c9f",
+        "bits_per_byte": 2.3207008,
+        "exact_roundtrip": true,
+        "elapsed_seconds": 39.703
+      },
+      {
+        "role": "xz_preset_6_reference",
+        "parameters": {
+          "codec": "lzma",
+          "level": 6,
+          "layout": "plain"
+        },
+        "encoded_bytes": 26375766,
+        "packet_sha256": "22073be398bbe42f698e3864d0954d3ce4c9d5d8e38b29dbd0b7481ae9b53f2c",
+        "bits_per_byte": 2.11006128,
+        "exact_roundtrip": true,
+        "elapsed_seconds": 211.688
+      }
+    ]
+  },
+  "official_evaluation": {
+    "benchmark": "Emulated Autoresearch Bench",
+    "score": null,
+    "reason": "No organizer sandbox or grading access"
+  }
+}
