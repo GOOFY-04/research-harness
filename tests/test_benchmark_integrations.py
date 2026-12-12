@@ -48,6 +48,48 @@ def test_development_scores_belong_to_same_completions(ds):
         ds.failed_ids({**prior, "official": True}, answers)
 
 
+def validation_attempt(ds, folder, grades):
+    folder.mkdir()
+    answers = {key: {"prompt_sha256": hashlib.sha256(key.encode()).hexdigest(),
+                     "completion": f"{folder.name}/{key}"} for key in grades}
+    path = folder / "answers.json"
+    path.write_text(json.dumps(answers))
+    (folder / "scores.json").write_text(json.dumps({
+        "official": False, "split": "validation", "answers_sha256": ds.answer_digest(answers),
+        "samples": {key: {"correct": ok} for key, ok in grades.items()}}))
+    return path
+
+
+def test_targeted_validation_preserves_order_and_rechecks_all_samples(ds, tmp_path):
+    samples = [SimpleNamespace(id=n, input=str(n)) for n in (7, 2, 4)]
+    full = validation_attempt(ds, tmp_path / "first", {"4": False, "2": True, "7": False})
+    subset, _, failed, source = ds.validation_plan(samples, full)
+    assert [s.id for s in subset] == [7, 4] and failed == {"4", "7"}
+    valid = validation_attempt(ds, tmp_path / "fix", {"7": True})
+    chosen, answers, retry, origins = ds.validation_plan(samples, full, fixes=valid)
+    assert chosen == samples and not retry and origins["replaced"] == 1
+    assert answers["7"]["completion"] == "fix/7" and answers["4"]["completion"] == "first/4"
+    assert json.loads(full.read_text())["7"]["completion"] == "first/7"
+    assert origins["base_answers_sha256"] == source["base_answers_sha256"]
+    with pytest.raises(ValueError, match="No failed"):
+        ds.validation_plan(samples, valid)
+
+
+def test_targeted_validation_rejects_incompatible_or_unverified_fixes(ds, tmp_path):
+    samples = [SimpleNamespace(id=n, input=str(n)) for n in (7, 8)]
+    base = validation_attempt(ds, tmp_path / "first", {"7": True, "8": False})
+    for i, grades in enumerate(({"8": False}, {"7": True}, {"9": True})):
+        path = validation_attempt(ds, tmp_path / str(i), grades)
+        with pytest.raises(ValueError):
+            ds.validation_plan(samples, base, fixes=path)
+    partial = validation_attempt(ds, tmp_path / "partial", {"8": False})
+    with pytest.raises(ValueError, match="complete"):
+        ds.validation_plan(samples, partial, fixes=base)
+    samples[0].input = "changed"
+    with pytest.raises(ValueError, match="prompt"):
+        ds.validation_plan(samples, base)
+
+
 def test_replay_and_revision(ds, monkeypatch):
     state = SimpleNamespace(sample_id=7, input_text="original", metadata={}, messages=[])
     live = AsyncMock(return_value=state)

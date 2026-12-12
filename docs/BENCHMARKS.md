@@ -59,6 +59,18 @@ python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
 
 `--replay` 按 ID 和提示词摘要匹配已有答案，并对所选样本重新执行评分。新增的题目仍会请求对话回答。加上 `--retry-errors` 后，运行器先检查相邻 `scores.json` 的来源和答案摘要，再把失败题目的上次回答交给对话修订。请分开报告首轮、复用、修订和独立任务成绩。重复修订的验证集成绩无法用于推断官方全套得分。
 
+只剩少数错题时，可以先用 `--failed-only` 从基线中按原顺序选出错题。只要修订文件中的答案都已通过，就可以用 `--apply-fixes` 替换完整基线中对应的错题，重新执行所有验证样本。未被替换的旧答案也会重新计分，基线文件保持不变。
+
+```bash
+python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
+  --out "$PRIVATE_DIR/fixes" --replay "$PRIVATE_DIR/first/answers.json" --failed-only
+python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
+  --out "$PRIVATE_DIR/recheck" --replay "$PRIVATE_DIR/first/answers.json" \
+  --apply-fixes "$PRIVATE_DIR/fixes/answers.json"
+```
+
+这两个选项均需 `--replay`，不能与切片或 `--retry-errors` 同用。每份答案必须有配对的本地验证报告，且题目 ID、提示摘要和答案摘要一致。若基线没有错题，`--failed-only` 会在启动容器前退出。若修订文件中含有此前已经通过的题，或基线未覆盖完整验证集，`--apply-fixes` 会拒绝合并。运行报告的 `scope` 区分单独修订、全量复核及切片，`validation_count` 记录完整集合的大小，`count` 只统计本次实际执行的样本。
+
 ## 按开发集成绩修改算法
 
 在 ASI-Bench 的运行环境中，将下列命令作为上游本地运行器的 `--agent-cmd` 参数。使用绝对路径，并让上游替换 `{workspace}`。初次运行省略 `--development`。如果 ASI 运行器直接在宿主机启动此命令，只有代理生成的 Python 在 bubblewrap 中执行。这个自定义命令模式仅用于开发验证。

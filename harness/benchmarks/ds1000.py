@@ -112,6 +112,39 @@ def failed_ids(prior, answers):
     return {key for key, row in samples.items() if not row["correct"]}
 
 
+def checked_attempt(path, samples):
+    """Check cached answers against both the score report and today's prompts."""
+    answers = json.loads(path.read_text(encoding="utf-8"))
+    scores = json.loads(path.with_name("scores.json").read_text(encoding="utf-8"))
+    if not isinstance(answers, dict) or not answers or not isinstance(scores, dict):
+        raise ValueError("Empty or malformed DS-1000 attempt")
+    failed = failed_ids(scores, answers)
+    inputs = {str(s.id): s.input for s in samples}
+    for key, answer in answers.items():
+        if (key not in inputs or not isinstance(answer, dict)
+                or not isinstance(answer.get("completion"), str)
+                or answer.get("prompt_sha256") != hashlib.sha256(inputs[key].encode()).hexdigest()):
+            raise ValueError("DS-1000 attempt contains an unknown or changed prompt")
+    return answers, failed
+
+
+def validation_plan(samples, base, *, fixes=None):
+    """Select failed validation IDs or assemble a full replay without changing cached runs."""
+    answers, failed = checked_attempt(base, samples)
+    provenance = {"base_answers_sha256": answer_digest(answers)}
+    if fixes is None:
+        if not failed:
+            raise ValueError("No failed validation samples to retry")
+        return [s for s in samples if str(s.id) in failed], answers, failed, provenance
+    if len(answers) != len(samples):
+        raise ValueError("Rechecking fixes requires a complete validation baseline")
+    replacements, incorrect = checked_attempt(fixes, samples)
+    if incorrect or not replacements.keys() <= failed:
+        raise ValueError("Fixes must be passing answers to previously failed validation items")
+    provenance.update(fixes_answers_sha256=answer_digest(replacements), replaced=len(replacements))
+    return samples, {**answers, **replacements}, set(), provenance
+
+
 @solver
 def validation_agent(replay=None, retry_ids=()):
     """When explicitly supplied, re-score existing completions with identical prompts."""
@@ -149,6 +182,11 @@ def main():
     parser.add_argument("--replay", type=Path, help="Optional prior validation completions keyed by sample ID")
     parser.add_argument("--retry-errors", action="store_true",
                         help="Use the paired scores.json to retry incorrect validation completions")
+    selective = parser.add_mutually_exclusive_group()
+    selective.add_argument("--failed-only", action="store_true",
+                           help="Run only previously failed samples, in dataset order")
+    selective.add_argument("--apply-fixes", type=Path, metavar="ANSWERS",
+                           help="Replay the complete validation set with verified passing revisions")
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--stop", type=int)
     parser.add_argument("--parallel", type=int, default=4)
@@ -160,8 +198,20 @@ def main():
     if not (0 <= args.start < stop <= len(samples) and args.parallel > 0):
         parser.error("Invalid validation slice or concurrency")
     subset = samples[args.start:stop]
-    replay = json.loads(args.replay.read_text(encoding="utf-8")) if args.replay else None
+    replay = None
     retry_ids = set()
+    provenance = {}
+    scope = "validation" if len(subset) == len(samples) else "slice"
+    if args.failed_only or args.apply_fixes:
+        if not args.replay or args.retry_errors or args.start or args.stop is not None:
+            parser.error("Use --replay without --retry-errors or a slice for targeted validation")
+        try:
+            subset, replay, retry_ids, provenance = validation_plan(samples, args.replay, fixes=args.apply_fixes)
+        except ValueError as exc:
+            parser.error(str(exc))
+        scope = "failed_only" if args.failed_only else "full_recheck"
+    elif args.replay:
+        replay = json.loads(args.replay.read_text(encoding="utf-8"))
     if args.retry_errors:
         if not args.replay:
             parser.error("--retry-errors requires --replay")
@@ -187,8 +237,11 @@ def main():
                        "library": sample.metadata["library"]}
         answers[key] = {"prompt_sha256": hashlib.sha256(sample.input.encode()).hexdigest(),
                         "completion": sample.output.completion}
+    if scores.keys() != {str(s.id) for s in subset}:
+        raise RuntimeError("Evaluated IDs do not match the requested validation subset")
     atomic_json(args.out / "answers.json", answers)
-    summary = {"official": False, "split": "validation", "count": len(scores),
+    summary = {"official": False, "split": "validation", "scope": scope, "validation_count": len(samples),
+               "count": len(scores), **provenance,
                "revised": len(scores.keys() & retry_ids),
                "correct": sum(r["correct"] for r in scores.values()),
                "replayed": sum(r["replayed"] for r in scores.values())}
