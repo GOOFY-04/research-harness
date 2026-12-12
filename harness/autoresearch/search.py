@@ -2,14 +2,37 @@
 import json
 import math
 import random
-from pathlib import Path
+import re
 
 from harness.core.io import strip_outer_fence
+from harness.core.llm import IncompleteModelResponse
 from .task import fingerprint
 
 
 class InvalidProposal(ValueError):
     """The provider replied, but its proposed edit cannot enter the search."""
+
+
+def replacement_source(answer, parent):
+    """Accept raw source or a single complete Markdown code block with surrounding prose."""
+    lines = answer.splitlines()
+    blocks = []
+    fence, start = None, 0
+    for index, line in enumerate(lines):
+        if fence:
+            if line.strip() == fence:
+                blocks.append("\n".join(lines[start:index]))
+                fence = None
+        else:
+            match = re.fullmatch(r"\s*(`{3,}|~{3,})[\w.+-]*\s*", line)
+            if match:
+                fence, start = match[1], index + 1
+    if fence or len(blocks) > 1:
+        raise InvalidProposal("Return one complete replacement source block")
+    source = blocks[0] if blocks else answer
+    if not source.strip():
+        raise InvalidProposal("Model returned an empty source file")
+    return source.rstrip("\r\n") + ("\n" if parent.endswith("\n") else "")
 
 
 def select_strategy(requested, completed):
@@ -129,21 +152,23 @@ def model_proposal(task, client, strategy, seeds, recent, remaining, options=Non
     if single_source:
         name = next(iter(task.baseline["files"]))
         source_text = "\n\n".join(p["files"][name] for p in seeds)
-        system = ("You are editing one source file. Return the complete new source code. "
-                  "Preserve the language and interface. The evaluator will test the change.")
+        system = ("You are editing one source file. Return the complete new source as a single code block. "
+                  "Use the current language and interface. Omit the explanation. The evaluator tests the code.")
         prompt = (f"{task.description.strip()}\nObjective: {task.direction} {task.metric}. "
                   f"Constraints: {task.constraints}.\n{instructions[strategy]}\n"
                   f"Previous public measurements: {json.dumps(history, ensure_ascii=False)}\n\n"
                   f"Parent source:\n{source_text}\n\nWrite the revised source.")
     else:
         prompt = json.dumps(request, ensure_ascii=False)
-    answer = client.create(model=client.model, max_tokens=client.max_tokens, system=system,
-                           messages=[{"role": "user", "content": prompt}])
+    try:
+        answer = client.create(model=client.model, max_tokens=client.max_tokens, system=system,
+                               messages=[{"role": "user", "content": prompt}])
+    except IncompleteModelResponse as exc:
+        if exc.reason not in ("length", "max_tokens"):
+            raise
+        raise InvalidProposal("Response exceeded the output budget; return a shorter complete proposal") from exc
     if single_source:
-        language = Path(name).suffix.lstrip(".")
-        source = strip_outer_fence(answer, (language, "python", "text", "plaintext", "json", "yaml"))
-        if not source.strip():
-            raise InvalidProposal("Model returned an empty source file")
+        source = replacement_source(answer, seeds[0]["files"][name])
         return {"parameters": {}, "files": {name: source}}, f"Test a model-written replacement for {name}."
     try:
         decoded = json.loads(strip_outer_fence(answer, ("json",)))

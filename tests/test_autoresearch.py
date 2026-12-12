@@ -8,6 +8,7 @@ from harness.autoresearch.audit import verify_run
 from harness.autoresearch.runner import evaluate_holdout, read_candidate, search
 from harness.autoresearch.scoring import SCALE, summarize_grades
 from harness.autoresearch.task import Task, fingerprint
+from harness.core.llm import IncompleteModelResponse
 
 
 @pytest.fixture()
@@ -191,6 +192,28 @@ def test_single_file_and_replay_detects_log_tampering(spec, tmp_path):
     path.write_bytes(b"changed")
     with pytest.raises(ValueError, match="Changed log"):
         verify_run(task, out)
+
+
+def test_truncated_source_consumes_one_attempt_then_accepts_a_complete_block(spec, tmp_path):
+    (tmp_path / "method.txt").write_text("0\n", encoding="utf-8")
+    task = update(spec, parameters={}, baseline={}, editable_files=["method.txt"])
+
+    class Model:
+        model, max_tokens = "test", 64
+        calls = 0
+
+        def create(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise IncompleteModelResponse("length")
+            return "New value follows.\n```text\n2\n```\nEnd."
+
+    out = tmp_path / "recover"
+    state = search(task, out, trials=3, seconds=60, client=Model())
+    assert "output budget" in state["trials"][1]["decision"]
+    assert "candidate" not in state["trials"][1]
+    assert read_candidate(out, state["incumbent"])["files"]["method.txt"] == "2\n"
+    assert verify_run(task, out)["trials"] == 3
 
 
 def grade(i, task, board, final):

@@ -9,6 +9,12 @@ from urllib.request import Request, urlopen
 logger = logging.getLogger(__name__)
 
 
+class IncompleteModelResponse(ValueError):
+    def __init__(self, reason, *, stream=False):
+        self.reason = reason
+        super().__init__(f"Incomplete model {'stream' if stream else 'response'}: {reason}")
+
+
 class LLMClient:
     def __init__(self, api_key=None, base_url=None, model=None, max_tokens=8192,
                  timeout=120, client=None, protocol="anthropic", api_key_env=None,
@@ -58,7 +64,7 @@ class LLMClient:
             self._client = anthropic.Anthropic(**options)
         response = self._client.messages.create(**kwargs)
         if getattr(response, "stop_reason", None) in ("max_tokens", "refusal", "pause_turn"):
-            raise ValueError(f"Incomplete model response: {response.stop_reason}")
+            raise IncompleteModelResponse(response.stop_reason)
         text = "\n".join(b.text for b in response.content if b.type == "text")
         if not text.strip():
             raise ValueError("Empty model response")
@@ -112,7 +118,7 @@ class LLMClient:
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError("Invalid OpenAI-compatible response shape") from exc
         if finish_reason in ("length", "content_filter"):
-            raise ValueError(f"Incomplete model response: {finish_reason}")
+            raise IncompleteModelResponse(finish_reason)
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Empty model response")
         return text
@@ -143,7 +149,7 @@ class LLMClient:
             event_lines, event_size = [], 0
             if data == "[DONE]":
                 if finish_reason != "stop":
-                    raise ValueError(f"Incomplete model stream: {finish_reason or 'missing finish reason'}")
+                    raise IncompleteModelResponse(finish_reason or "missing finish reason", stream=True)
                 text = "".join(chunks)
                 if not text.strip():
                     raise ValueError("Empty model response")
@@ -178,7 +184,7 @@ class LLMClient:
                 reason = choice.get("finish_reason")
                 if reason is not None:
                     if reason != "stop":
-                        raise ValueError(f"Incomplete model response: {reason}")
+                        raise IncompleteModelResponse(reason)
                     finish_reason = reason
         raise ValueError("Incomplete model stream: disconnected before [DONE]")
 
