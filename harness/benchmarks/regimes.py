@@ -122,17 +122,7 @@ def _effects(encoder, head, inputs, horizon, batch_size):
     return torch.stack(outputs, 1).reshape(n, steps, features, 2)
 
 
-def regime_importance(encoder, head, inputs, train_inputs, train_labels, *,
-                      horizon=8, batch_size=4096):
-    """Combine a temporal mixture model and GRU sensitivity in one importance map.
-
-    Inputs are floating tensors [example, time, feature]. The training targets
-    must be binary [example, time]. Use only the training part of the fold.
-    The evaluation-mode GRU must start with zeros. Its pointwise head produces
-    two logits from the top hidden state. Larger scores mean stronger evidence.
-    The map is retrospective and includes statistical associations, so it
-    should not be interpreted as causal effects or a streaming forecast.
-    """
+def _validate_inputs(encoder, head, inputs, train_inputs, train_labels, horizon, batch_size):
     import torch
 
     if (not isinstance(encoder, torch.nn.GRU) or encoder.num_layers != 1
@@ -150,6 +140,22 @@ def regime_importance(encoder, head, inputs, train_inputs, train_labels, *,
             or not ((train_labels == 0) | (train_labels == 1)).all()
             or not (train_labels == 0).any() or not (train_labels == 1).any()):
         raise ValueError("Expected both binary training classes and one label per timestep")
+
+
+def regime_importance(encoder, head, inputs, train_inputs, train_labels, *,
+                      horizon=8, batch_size=4096):
+    """Combine a temporal mixture model and GRU sensitivity in one importance map.
+
+    Inputs are floating tensors [example, time, feature]. The training targets
+    must be binary [example, time]. Use only the training part of the fold.
+    The evaluation-mode GRU must start with zeros. Its pointwise head produces
+    two logits from the top hidden state. Larger scores mean stronger evidence.
+    The map is retrospective and includes statistical associations, so it
+    should not be interpreted as causal effects or a streaming forecast.
+    """
+    import torch
+
+    _validate_inputs(encoder, head, inputs, train_inputs, train_labels, horizon, batch_size)
     with torch.no_grad():
         prior = _support(train_inputs, train_labels, inputs)
         effects = _effects(encoder, head, inputs, horizon, batch_size)
@@ -158,3 +164,88 @@ def regime_importance(encoder, head, inputs, train_inputs, train_labels, *,
         if not torch.isfinite(scores).all():
             raise ValueError("Non-finite feature importance")
         return scores
+
+
+def _adaptive_order(encoder, head, x, prior, effects, count, horizon, shortlist):
+    """Update shortlisted interventions after every removal along both paths."""
+    import torch
+
+    n, steps, features = x.shape
+    horizon = min(steps, horizon)
+    scale = effects.amax((1, 2)).clamp_min(1.e-7)
+    relative = (effects / scale[:, None, None, :]).mean(-1)
+    confidence = prior.flatten(1).square()
+    marginal = relative.flatten(1) * confidence
+    ranks = torch.zeros_like(marginal)
+    replacements = torch.cat((x.mean(1, keepdim=True).expand_as(x), torch.zeros_like(x))).flatten(1)
+    # Both paths use one shared order but keep separate recurrent states.
+    current = x.repeat(2, 1, 1)
+    rows = torch.arange(n * 2, device=x.device)[:, None, None]
+    offset = torch.arange(horizon, device=x.device)
+    for step in range(count):
+        ids = marginal.topk(min(shortlist, steps * features - step)).indices
+        if step == 0:
+            picked = ids[:, :1]
+        else:
+            repeated = ids.repeat(2, 1)
+            times = repeated // features
+            pos = times[:, :, None] + offset
+            valid = pos < steps
+            pos = pos.clamp_max(steps - 1)
+            encoded = encoder(current)[0]
+            predicted = _positive_probability(head, encoded)
+            # Replay only affected windows, using the last unmodified hidden
+            # state from each current sequence as the starting point.
+            before = torch.nn.functional.pad(encoded[:, :-1], (0, 0, 1, 0))
+            init = before[rows[:, :, 0], times].flatten(0, 1).unsqueeze(0).contiguous()
+            trials = current[rows, pos]
+            values = replacements.gather(1, repeated)
+            trials[:, :, 0].scatter_(-1, (repeated % features).unsqueeze(-1), values.unsqueeze(-1))
+            changed = encoder(trials.flatten(0, 1), init)[0]
+            prob = _positive_probability(head, changed).reshape_as(pos)
+            shift = ((prob - predicted[rows, pos]).abs() * valid).sum(-1).reshape(2, n, -1)
+            gain = (shift / scale.T.unsqueeze(-1)).mean(0) * confidence.gather(1, ids)
+            picked = ids.gather(1, gain.argmax(1, keepdim=True))
+            marginal.scatter_(1, ids, gain)
+        ranks.scatter_(1, picked, 1. - step / (count + 1))
+        repeated = picked.repeat(2, 1)
+        current.view(2 * n, -1).scatter_(1, repeated, replacements.gather(1, repeated))
+        marginal.scatter_(1, picked, -1.)
+
+    # Reserve a separate range for the selected prefix so the full map
+    # preserves its order. These are ordinal scores, not probabilities.
+    result = torch.where(ranks > 0, .95 + .05 * ranks, .95 * prior.flatten(1)).reshape_as(x)
+    return torch.where(effects.amax((1, 2, 3))[:, None, None] > 0, result, prior)
+
+
+def adaptive_regime_importance(encoder, head, inputs, train_inputs, train_labels, *,
+                               fraction=.1, horizon=8, shortlist=20, batch_size=4096,
+                               sequence_batch=200):
+    """Rank a prefix by sequentially re-evaluating probable interventions.
+
+    The GRU, two-class head and training data follow regime_importance.
+    Each step keeps the strongest candidates by training support squared
+    times relative effect. After a deletion their effects can change, so the
+    next selection tests them again on the modified sequences. The requested
+    fraction controls the length of the ordered prefix. The rest retain
+    their training support ordering. The map is retrospective.
+    """
+    import torch
+
+    _validate_inputs(encoder, head, inputs, train_inputs, train_labels, horizon, batch_size)
+    if (type(fraction) not in (float, int) or not 0 < fraction < 1
+            or type(shortlist) is not int or shortlist < 1
+            or type(sequence_batch) is not int or sequence_batch < 1):
+        raise ValueError("Invalid fraction, shortlist or sequence batch size")
+    count = int(fraction * inputs[0].numel())
+    if not count:
+        raise ValueError("The requested fraction selects zero features")
+    with torch.no_grad():
+        prior = _support(train_inputs, train_labels, inputs)
+        pieces = []
+        for x, support in zip(inputs.split(sequence_batch), prior.split(sequence_batch)):
+            effects = _effects(encoder, head, x, horizon, batch_size)
+            if not torch.isfinite(effects).all() or not torch.isfinite(support).all():
+                raise ValueError("Non-finite model effect or feature support")
+            pieces.append(_adaptive_order(encoder, head, x, support, effects, count, horizon, shortlist))
+        return torch.cat(pieces)
