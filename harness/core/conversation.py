@@ -6,7 +6,12 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .io import atomic_json, file_lock
+from .io import atomic_json, file_lock, retry_permission_error
+
+
+def read_message(path: Path) -> str:
+    """Read one published message even if a file indexer briefly locks it."""
+    return retry_permission_error(path.read_text, encoding="utf-8")
 
 
 def exchange_dir():
@@ -24,7 +29,7 @@ def reply(request: Path, text: str):
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Empty model response")
     with file_lock(request.parent / ".lock", timeout=5):
-        data = json.loads(request.read_text(encoding="utf-8"))
+        data = json.loads(read_message(request))
         if request.name != f"{data['id']}.request.json" or data["expires_at"] <= time.time():
             raise ValueError("Mismatched or expired request")
         response = request.with_suffix(".reply")
@@ -50,7 +55,7 @@ def ask(model, options, timeout):
     try:
         while time.monotonic() < deadline:
             if response.is_file():
-                data = json.loads(response.read_text(encoding="utf-8"))
+                data = json.loads(read_message(response))
                 text = data.get("text")
                 if data.get("id") != request_id or not isinstance(text, str) or not text.strip():
                     raise ValueError("Invalid conversation response")
@@ -59,8 +64,10 @@ def ask(model, options, timeout):
         raise TimeoutError(f"Conversation request expired: {request_id}")
     finally:
         with file_lock(folder / ".lock", timeout=5):
-            request.unlink(missing_ok=True)
-            response.unlink(missing_ok=True)
+            try:
+                retry_permission_error(request.unlink, missing_ok=True)
+            finally:
+                retry_permission_error(response.unlink, missing_ok=True)
 
 
 def main():
@@ -84,7 +91,7 @@ def main():
     if request.is_symlink():
         raise ValueError("Invalid conversation request path")
     if args.action == "read":
-        print(request.read_text(encoding="utf-8"))
+        print(read_message(request))
     else:
         reply(request, sys.stdin.read())
 

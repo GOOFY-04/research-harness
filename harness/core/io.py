@@ -59,6 +59,16 @@ def safe_path(base: str | Path, relative: str) -> Path:
     return target
 
 
+def retry_permission_error(operation, *args, **kwargs):
+    """Bound retries for a single file operation briefly blocked by a Windows reader."""
+    for delay in (0.02, 0.05, 0.1, 0.2):
+        try:
+            return operation(*args, **kwargs)
+        except PermissionError:
+            sleep(delay)
+    return operation(*args, **kwargs)
+
+
 def atomic_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
@@ -67,18 +77,7 @@ def atomic_json(path: Path, data: dict) -> None:
             json.dump(data, stream, ensure_ascii=False, indent=2)
             stream.flush()
             os.fsync(stream.fileno())
-        # Windows virus scanners and indexers can briefly open the destination
-        # without delete sharing, causing os.replace to raise WinError 5. Keep
-        # the atomic replace semantics and retry only that narrow error class.
-        delays = (0.02, 0.05, 0.1, 0.2)
-        for attempt in range(len(delays) + 1):
-            try:
-                os.replace(name, path)
-                break
-            except PermissionError:
-                if attempt == len(delays):
-                    raise
-                sleep(delays[attempt])
+        retry_permission_error(os.replace, name, path)
     finally:
         Path(name).unlink(missing_ok=True)
 

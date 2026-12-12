@@ -31,13 +31,12 @@ def wait_for_request(folder):
     pytest.fail("No model request received")
 
 
-@pytest.mark.parametrize("invalid", [False, True])
-def test_relay_round_trip_and_cleanup(relay, invalid):
+def check_round_trip(relay, invalid):
     client = LLMClient.from_config({"llm": {"protocol": "conversation", "timeout": 5}})
     with ThreadPoolExecutor() as pool:
         pending = pool.submit(client.create, messages=[{"role": "user", "content": "测量"}], system="unit")
         path = wait_for_request(relay)
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(conversation.read_message(path))
         assert data["system"] == "unit" and data["messages"][0]["content"] == "测量"
         assert "api_key" not in data
         if invalid:
@@ -48,6 +47,11 @@ def test_relay_round_trip_and_cleanup(relay, invalid):
             conversation.reply(path, "测量完成")
             assert pending.result() == "测量完成"
     assert not list(relay.glob("*.request.*"))
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_relay_round_trip_and_cleanup(relay, invalid):
+    check_round_trip(relay, invalid)
 
 
 def test_relay_rejects_stale_duplicate_and_external_requests(relay):
@@ -63,6 +67,49 @@ def test_relay_rejects_stale_duplicate_and_external_requests(relay):
     conversation.reply(path, "ok")
     with pytest.raises(ValueError, match="already"):
         conversation.reply(path, "duplicate")
+
+
+@pytest.mark.parametrize("invalid", [False, True])
+def test_relay_retries_briefly_locked_messages(relay, monkeypatch, invalid):
+    attempts = {}
+
+    def block_twice(operation):
+        def locked(path, *args, **kwargs):
+            if path.parent == relay and ".request." in path.name and not path.name.endswith(".tmp"):
+                key = operation.__name__, path.suffix
+                attempts[key] = attempts.get(key, 0) + 1
+                if attempts[key] <= 2:
+                    raise PermissionError("reader holds the file")
+            return operation(path, *args, **kwargs)
+        return locked
+
+    monkeypatch.setattr(Path, "read_text", block_twice(Path.read_text))
+    monkeypatch.setattr(Path, "unlink", block_twice(Path.unlink))
+    check_round_trip(relay, invalid)
+    assert set(attempts) == {(op, suffix) for op in ("read_text", "unlink")
+                             for suffix in (".json", ".reply")}
+    assert min(attempts.values()) >= 3
+
+
+def test_relay_still_removes_reply_after_permanent_request_lock(relay, monkeypatch):
+    original = Path.unlink
+    attempts = []
+
+    def locked(path, *args, **kwargs):
+        if path.parent == relay and path.name.endswith(".request.json"):
+            attempts.append(path)
+            raise PermissionError("persistent lock")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", locked)
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(conversation.ask, "test", {"messages": []}, 5)
+        request = wait_for_request(relay)
+        conversation.reply(request, "done")
+        with pytest.raises(PermissionError, match="persistent lock"):
+            pending.result()
+    assert attempts == [request] * 5
+    assert not request.with_suffix(".reply").exists()
 
 
 def test_expired_model_call_leaves_no_requests(relay):
