@@ -196,6 +196,8 @@ def add_parser(commands):
                         help="Require a successful check run after the first complete submission")
     parser.add_argument("--development", nargs=2, type=Path, metavar=("REPORT", "INSTANCES"),
                         help="Revise a matching ASI seed31415 candidate using public local scores")
+    parser.add_argument("--attribution-feedback", nargs=3, metavar=("CURVES", "BASELINE", "CANDIDATE"),
+                        help="Revise a ResearchGym time-series method using all five paired datasets")
     parser.add_argument("--candidate-store", type=Path, metavar="PRIVATE_DIR",
                         help="Keep producing code for local ASI tasks without a Python deliverable")
     parser.add_argument("--challenger", type=Path, action="append", metavar="REPORT",
@@ -210,6 +212,9 @@ def execute(args, config):
         if any(exchange_dir().is_relative_to(root) for root in [workspace, *runtime_roots()]):
             raise ValueError("Keep the conversation exchange outside the workspace and runtime")
     instruction, required = contract(args.suite, workspace)
+    if getattr(args, "attribution_feedback", None):
+        from .attribution import revision_context
+        instruction += "\n" + revision_context(args.suite, instruction, *args.attribution_feedback)
     if args.challenger and not args.development:
         raise ValueError("--challenger requires a development baseline")
     store = None
