@@ -63,7 +63,9 @@ class BaseAgent(ABC):
 
         # 支持自定义 base URL（代理 / 镜像站）
         # 优先级：参数 > ANTHROPIC_API_KEY > ANTHROPIC_AUTH_TOKEN
-        if protocol == "openai_compatible":
+        if protocol == "conversation":
+            resolved_key = None
+        elif protocol == "openai_compatible":
             resolved_key = api_key or os.environ.get(api_key_env or "AGNES_API_KEY")
         else:
             resolved_key = (
@@ -77,7 +79,7 @@ class BaseAgent(ABC):
                               stream_responses=stream_responses)
 
         # 从环境变量读取模型别名（允许在 .env 中统一覆盖）
-        self.model = model or (self._llm.model if protocol == "openai_compatible" else (
+        self.model = model or (self._llm.model if protocol != "anthropic" else (
             os.environ.get("ANTHROPIC_DEFAULT_SONNET_MODEL", self.model)
             if "sonnet" in self.model
             else os.environ.get("ANTHROPIC_DEFAULT_OPUS_MODEL", self.model)

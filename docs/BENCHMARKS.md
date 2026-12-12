@@ -1,0 +1,57 @@
+# 科研智能体评测
+
+框架把本地对话接到不同评测的代理接口。任务准备、验收和计分仍由各评测工具负责。开发集可以用来改算法，只有主办方认可的评测才可以用来报告排名。
+
+## 运行条件
+
+使用独立的 Linux 或 WSL 环境，在仓库根目录安装 `requirements.txt` 和任务所需的计算库。工作区运行器需要系统提供 `bwrap`，并允许当前用户创建用户命名空间。Inspect 和 Harbor 的依赖分别装在对应评测的环境中。准备一个独立的私有目录并将它的绝对路径设置为 `HARNESS_CONVERSATION_DIR`。
+
+```bash
+export HARNESS_CONVERSATION_DIR="$(mktemp -d)"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
+python main.py --config configs/conversation.yaml benchmark \
+  --suite asi --workspace "$AGENT_WORKSPACE" --seconds 7200 --steps 50
+```
+
+`AGENT_WORKSPACE` 要指向评测工具为代理准备的独立目录。不要传入任务仓库、含评分器的实例目录、个人目录或对话队列。程序使用只读的运行时和数据目录、可写的任务目录、独立的临时文件系统及网络命名空间。默认不提供 GPU。运行自己信任的评测环境，并在外层限制资源。宿主机目录检查无法识别所有可能的私有材料，运行前仍应保证工作区只含允许代理使用的内容。
+
+每轮请求产生一个临时文件。对话助手在拥有同一文件系统访问权限时，用以下命令读出请求，并发送自己根据本轮上下文生成的回复。两个终端需要使用相同的队列目录。
+
+```bash
+python -m harness.core.conversation pending
+python -m harness.core.conversation read "$REQUEST_ID"
+python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
+```
+
+`response.txt` 只包含给当前请求的答复。对工作区任务，每次答复是一段带 Python 围栏的程序，完成时单独一行写 `FINISH` 并附简短总结。每轮执行都从新进程开始，文件跨轮保留。框架要求最后一次执行成功，并检查约定的交付物。队列中的请求到期或收到回复后会清理，应用异常退出时可能留下文件。不要将请求、答复、私有数据或原始评测日志提交到公共仓库。
+
+该模式需要对话助手持续参与，不会启动新的聊天会话，也无法提供由模型供应商签发的身份、用量或成本记录。`current-conversation` 是本地标签。配置不会调用付费 API。外部评测工具可能另有裁判或检索服务，启用前单独检查其费用和权限。
+
+## 各评测的入口
+
+| 评测 | 代理接口 | 本地验证范围 |
+| --- | --- | --- |
+| [ASI-Bench](https://github.com/apexin-ai/ASI-Bench) | `--suite asi`，读取 `prompt.md` 和 `task_info.json` | 公开 seed31415 的上游本地评分器。部分题目另需 Docker |
+| [AstaBench](https://github.com/allenai/asta-bench) | 导入 `harness.benchmarks.asta`，在 Inspect 中使用 `research_harness()` 和 `conversation/current-conversation` | DS-1000 公开验证样本。只转发可见文本与工具调用，未实现图片传递 |
+| [ResearchGym](https://github.com/Anikethh/ResearchGym) | `--suite researchgym`，读取 `task_description.md` | 在准备好的工作区写代码和检查日志。GPU 训练单独运行，需用任务原有的分数汇总程序 |
+| [ResearchClawBench](https://github.com/InternScience/ResearchClawBench) | `--suite researchclaw --workspace <WORKSPACE>`，由 TaskRunner 替换占位符 | 检查报告及相对路径引用的 PNG。学术质量分另需独立裁判 |
+| [AI4Sci-Bench](https://github.com/scaleapi/ai4sci-benchmark-public) | Harbor 导入 `harness.benchmarks.harbor:ResearchHarness`，传入绝对路径参数 `config_path` | `--suite ai4sci` 也可在公开工作区验证交付格式。运行验证器需要获准的评分数据 |
+
+## 按开发集成绩修改算法
+
+在 ASI-Bench 的运行环境中，将下列命令作为上游本地运行器的 `--agent-cmd` 参数。使用绝对路径，并让上游替换 `{workspace}`。初次运行省略 `--development`。如果 ASI 运行器直接在宿主机启动此命令，只有代理生成的 Python 在 bubblewrap 中执行。这个自定义命令模式仅用于开发验证。
+
+```text
+/python /repo/main.py --config /repo/configs/conversation.yaml benchmark --suite asi --workspace {workspace} --development /old/local_score_seed31415.json /instances
+```
+
+先用上游 `asibench score --repo seed31415` 对原始结果计分，将成绩报告与旁边的候选产物目录一起保存。传给 `--development` 的第二个参数是公开实例集合的根目录。框架仅接受一条匹配的有效成绩，核对匿名任务标识、提示层级、提示文本和可见输入文件的 SHA-256。只把分项分数和先前提交的 Python 源码交给代理。输入不匹配、评分器崩溃或有多个候选时会拒绝复用。勿把此选项用在正式评测上。
+
+复测需要新的工作区和输出目录，保持任务、尝试编号、环境和预算一致。完成两次上游评分后执行下列命令。
+
+```bash
+python -m harness.benchmarks.feedback \
+  old/local_score_seed31415.json new/local_score_seed31415.json
+```
+
+比较器按实例、提示层级和尝试编号配对。缺失、未计分或分数尺度不同的记录会进入 `excluded`，此时总差值为空。只有全部配对且每项都未下降、合计有提升时，`improved_without_regression` 才为真。这项比较不验证硬件、运行预算或评测版本，也不证明能在新任务上泛化。正式保留改动前还需要固定条件的独立复测。

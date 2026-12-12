@@ -50,11 +50,7 @@ def execute(args, config):
     client = None
     proposer = args.proposer or ("model" if task.baseline["files"] else "discrete")
     if proposer == "model":
-        provider = config.get("llm", config.get("anthropic", {}))
-        client = LLMClient(api_key=provider.get("api_key"), api_key_env=provider.get("api_key_env"),
-                           protocol=provider.get("protocol", "anthropic"), base_url=provider.get("base_url"),
-                           model=provider.get("default_model"), max_tokens=provider.get("max_tokens", 8192),
-                           stream_responses=provider.get("stream", False), timeout=provider.get("timeout", 120))
+        client = LLMClient.from_config(config)
     warm_start = json.loads(args.warm_start.read_text(encoding="utf-8")) if args.warm_start else None
     state = search(task, args.out, strategy=args.strategy, seed=args.seed, trials=args.trials,
                    seconds=args.seconds, client=client, warm_start=warm_start)

@@ -1,6 +1,7 @@
-"""Lazy access to Anthropic and OpenAI-compatible chat-completion APIs."""
+"""Lazy access to model APIs and the local conversation relay."""
 import json
 import logging
+import math
 import os
 from time import monotonic
 from urllib.error import HTTPError, URLError
@@ -25,27 +26,38 @@ class LLMClient:
         if not isinstance(stream_responses, bool):
             raise ValueError("stream_responses must be a boolean")
         self.stream_responses = stream_responses
-        if protocol not in ("anthropic", "openai_compatible"):
+        if protocol not in ("anthropic", "openai_compatible", "conversation"):
             raise ValueError(f"Unsupported LLM protocol: {protocol}")
         default_model = (os.getenv("AGNES_MODEL", "agnes-3.0-flash")
                          if protocol == "openai_compatible"
                          else os.getenv("ANTHROPIC_DEFAULT_SONNET_MODEL", "claude-sonnet-4-6"))
-        self.model = model or default_model
+        self.model = model or ("conversation" if protocol == "conversation" else default_model)
         self.api_key_env = api_key_env or (
             "AGNES_API_KEY" if protocol == "openai_compatible" else "ANTHROPIC_API_KEY"
         )
         self.max_tokens = max_tokens
         self.timeout = timeout
-        if timeout <= 0:
+        if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Model request timeout must be positive")
         self._client = client
         self.deadline = None
+
+    @classmethod
+    def from_config(cls, config):
+        provider = config.get("llm", config.get("anthropic", {}))
+        return cls(api_key=provider.get("api_key"), api_key_env=provider.get("api_key_env"),
+                   protocol=provider.get("protocol", "anthropic"), base_url=provider.get("base_url"),
+                   model=provider.get("default_model"), max_tokens=provider.get("max_tokens", 8192),
+                   stream_responses=provider.get("stream", False), timeout=provider.get("timeout", 120))
 
     def create(self, **kwargs):
         remaining = self.deadline - monotonic() if self.deadline else self.timeout
         if remaining <= 0:
             raise TimeoutError("Stage deadline exceeded before model call")
         request_timeout = min(remaining, self.timeout)
+        if self.protocol == "conversation":
+            from .conversation import ask
+            return ask(self.model, kwargs, request_timeout)
         if self.protocol == "openai_compatible":
             return self._create_openai_compatible(kwargs, request_timeout)
         kwargs["timeout"] = request_timeout

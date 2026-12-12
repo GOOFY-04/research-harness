@@ -28,6 +28,7 @@ from harness.tools import write_code_files
 from harness.tools.validation import validate_files
 from harness.acceptance import evaluate_session, write_report
 from harness.autoresearch import cli as autoresearch_cli
+from harness.benchmarks import workspace as benchmark_cli
 
 
 def setup_logging(level="INFO", log_file="harness.log"):
@@ -369,6 +370,7 @@ def main(argv=None):
     parser.add_argument("--config", default=None)
     sub = parser.add_subparsers(dest="command", required=True)
     autoresearch_cli.add_parser(sub)
+    benchmark_cli.add_parser(sub)
     run = sub.add_parser("run")
     run.add_argument("--direction", required=True)
     run.add_argument("--session")
@@ -390,7 +392,8 @@ def main(argv=None):
                          "log_file": config.get("logging", {}).get("file", "")})
         action = {"run": cmd_run, "resume": cmd_resume, "status": cmd_status,
                   "repair": cmd_repair, "revise": cmd_revise, "reset-stage": cmd_reset_stage,
-                  "accept": cmd_accept, "list": cmd_list, "autoresearch": autoresearch_cli.execute}[args.command]
+                  "accept": cmd_accept, "list": cmd_list, "autoresearch": autoresearch_cli.execute,
+                  "benchmark": benchmark_cli.execute}[args.command]
         if args.command in ("run", "resume", "repair", "revise", "reset-stage"):
             if args.command != "run":
                 existing_session(args, config)

@@ -1,5 +1,7 @@
 # research-harness
 
+外部科研评测支持 ASI-Bench、AstaBench、ResearchGym、ResearchClawBench 和 AI4Sci-Bench。当前会话可以通过本地文件队列逐轮参与实验。运行条件、公开开发集复测和评分限制见[科研评测接入说明](docs/BENCHMARKS.md)。
+
 针对有明确评测指标的任务，可以用 `python main.py autoresearch run` 在固定预算内迭代参数或程序。框架记录每个候选、实测值和晋级依据，支持独立留出评测。用法、跨场景对照结果和 Autoresearch Bench 计分口径见[自主实验说明](docs/AUTORESEARCH.md)。
 
 ## 一键部署
@@ -10,7 +12,7 @@
 python deploy.py --start
 ```
 
-需要预先安装 Python 3.10+、Git 和 Bun，并确保 Git 有权读取私有仓库 `GOOFY-04/opencode`。脚本不会覆盖已有 `.env`，也不会更新存在未提交修改的 `opencode-fork`。首次部署后，在 `.env` 中填写 `AGNES_API_KEY` 才能发起模型请求。
+需要预先安装 Python 3.10+、Git 和 Bun，并确保 Git 有权读取私有仓库 `GOOFY-04/opencode`。脚本不会覆盖已有 `.env`，也不会更新存在未提交修改的 `opencode-fork`。默认 AGNES 配置从 `.env` 读取 `AGNES_API_KEY`。本地对话模式无需 API 密钥。
 
 只部署和验证而不启动 CLI，执行 `python deploy.py`。网络受限且本地依赖已准备好时，可使用 `--no-update`；仅在明确需要快速重装时使用 `--skip-checks`。重复执行部署命令是安全的，OpenCode 更新采用 `--ff-only`，不会自动合并分叉历史。
 

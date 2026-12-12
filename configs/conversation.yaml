@@ -1,0 +1,12 @@
+project_root: ..
+llm:
+  protocol: conversation
+  default_model: current-conversation
+  timeout: 1800
+  max_tokens: 16384
+paths:
+  sessions_dir: sessions
+  memory_dir: memory
+  workflows_dir: workflows
+workflow:
+  default: workflows/research.yaml
