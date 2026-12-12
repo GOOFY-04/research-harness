@@ -71,6 +71,20 @@ python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
 
 这两个选项均需 `--replay`，不能与切片或 `--retry-errors` 同用。每份答案必须有配对的本地验证报告，且题目 ID、提示摘要和答案摘要一致。若基线没有错题，`--failed-only` 会在启动容器前退出。若修订文件中含有此前已经通过的题，或基线未覆盖完整验证集，`--apply-fixes` 会拒绝合并。运行报告的 `scope` 区分单独修订、全量复核及切片，`validation_count` 记录完整集合的大小，`count` 只统计本次实际执行的样本。
 
+## 复核 AstaBench 的 CORE-Bench Hard 公开实验
+
+[AstaBench 的适配器](https://github.com/allenai/asta-bench/blob/main/astabench/evals/inspect_eval_wrappers/core_bench.py) 用 [CORE-Bench 的训练集](https://huggingface.co/datasets/siegelz/core-bench/tree/main) 做验证。这里固定未加密的 `core_train.json`，共 45 个公开任务。在 Inspect 环境中提供实际参与的任务 ID 和完整日志，每个任务恰好出现一次。
+
+```bash
+python -m harness.benchmarks.core_bench core_train.json logs/*.eval \
+    --capsule capsule-6460826 --capsule capsule-4098236 --capsule capsule-2011424 \
+    --predictions private_reports
+```
+
+只传入对应批次的日志。省略 `--predictions` 时检查 Inspect 的任务、Hard 提示、公共评分元数据、工具记录、逐题计数与整题判定。指定该参数时在装有 Inspect Evals 及其 CORE-Bench 依赖的环境中额外调用原生 `evaluate_results`，将按任务 ID 保存的 `private_reports/capsule-XXXXXXX.json` 逐份重评。仅在两次评分一致时输出汇总。库接口 `audit_logs` 也可以通过 `evaluate_results` 参数接收已加载的上游评分函数。
+
+报告分开统计完整通过的任务数和答对的问题数。它不输出问题、答案或工具正文。分母只覆盖声明的任务，不能从自选样本推断官方完整成绩。日志审计本身无法证明隔离程度、依赖兼容性、代码未改动或无人干预。运行 Hard 任务时应把原始结果和整个评分文件留在智能体工作区外，并另行保留复现过程中对环境和路径所做的调整。
+
 ## 按开发集成绩修改算法
 
 在 ASI-Bench 的运行环境中，将下列命令作为上游本地运行器的 `--agent-cmd` 参数。使用绝对路径，并让上游替换 `{workspace}`。初次运行省略 `--development`。如果 ASI 运行器直接在宿主机启动此命令，只有代理生成的 Python 在 bubblewrap 中执行。这个自定义命令模式仅用于开发验证。
