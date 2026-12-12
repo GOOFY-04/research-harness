@@ -1,0 +1,17 @@
+name: enwik8-block-compression
+description: Minimize compressed bits per input byte on disjoint 128 KiB text blocks. Every block must decode byte-for-byte. Choose a standard-library codec, effort and reversible byte layout.
+evaluator: ["{python}", "evaluate.py"]
+metric: bits_per_byte
+direction: minimize
+constraints:
+  exact_roundtrip: {min: 1}
+max_case_regression: 0.025
+cases:
+  development: [block38, block251, block497]
+  validation: [block103, block320, block581]
+  holdout: [block193, block421, block727]
+parameters:
+  codec: [zlib, bz2, lzma]
+  level: [1, 3, 6, 9]
+  layout: [plain, even_odd, delta]
+baseline: {codec: zlib, level: 6, layout: plain}

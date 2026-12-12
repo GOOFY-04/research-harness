@@ -1,0 +1,20 @@
+name: synthetic-gaussian-ranking-program
+description: |
+  Write a single arithmetic expression in rank.expr to rank Gaussian splats for retention.
+  The encoder retains the highest-scoring 65 percent and uses 8 bits per attribute.
+  Maximize render PSNR across independent scenes. Available arrays are opacity, scale
+  (projected width), contrast (colour distance to the background) and spacing
+  (nearest-neighbour distance in 3D). Use numeric constants, parentheses and + - * /.
+  A wider, visible or isolated splat may affect more pixels when removed.
+evaluator: ["{python}", "rank_program.py"]
+inputs: [evaluate.py]
+editable_files: [rank.expr]
+metric: psnr_db
+direction: maximize
+constraints:
+  encoded_bytes: {max: 1024}
+max_case_regression: 0.15
+cases:
+  development: [cluster17, sheet29, wide31]
+  validation: [cluster41, sheet47, wide53]
+  holdout: [cluster89, sheet97, wide101]
