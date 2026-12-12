@@ -168,6 +168,19 @@ python -m harness.benchmarks.asi_transfer "$SCORED_31415" "$RUN_42"
 
 ## 复核 ResearchGym 时间序列解释实验
 
+如需从分类器直接生成候选排序，可使用下列接口。它只依赖输入和模型预测，无需测试标签。
+
+```python
+from harness.benchmarks.interventions import rank_interventions
+from harness.benchmarks.cpd import deletion_curves
+
+model.eval()
+importance = rank_interventions(model, x, fraction=0.1, batch_size=32)
+measurement = deletion_curves(model, x, importance, fraction=0.1)
+```
+
+每轮根据当前领先类别与次高类别之间的 logit 差，估计各位置对分类结果的正负贡献。默认在前 16 步对 4 个候选位置逐个实际替换，比较替换前后的类别差，兼顾均值和置零两条路径。后续按组更新梯度以降低开销。设置 `checks=0` 可单独测试梯度排序。分类器需可微，各样本之间相互独立。不要在 `torch.inference_mode()` 下计算排序。对 cuDNN 循环网络，可在关闭 cuDNN 的上下文中计算梯度，或在确认单层循环模块没有 dropout 后只给该模块打开训练模式，保持其他层处于评估模式。该方法衡量预测对干预的敏感度，不能据此推断因果关系。
+
 `harness.benchmarks.cpd.deletion_curves(model, x, importance)` 接受处于评估模式的分类器、测试数据和重要性张量。分类器输出 logits，两个张量的形状均为 `[样本, 时间, 特征]`。函数用同一个排名分别做时间均值替换和置零。每次替换一个新位置，对相邻两次预测的类别概率求绝对差，再对类别和样本取平均。把前 10% 位置的增量相加即为 CPD，越高越好。函数按样本和步骤分块计算，调用时才需要 PyTorch。
 
 每个方法、数据集和折次保存一份 JSON。以下代码中的摘要均为小写 SHA-256。相同训练集和测试集应使用相同的序列化方式计算摘要。分类器与数据摘要由实验脚本记录，复核程序无法替代对原始数据和模型的检查。
@@ -195,6 +208,20 @@ python grading/grade.py --logs paired_logs --table real --real-explainer directi
 后两条命令在上游任务目录中运行。导出路径必须是新目录，并避免路径中出现数据集名称，上游按整条路径匹配数据集。两个方法分别调用上游评分器，以免把基线和候选合并平均。仅导出实际测得的 CPD、前 50 步 CPD 和曲线下面积，不填补未测指标。
 
 下一轮可在 `main.py benchmark --suite researchgym` 中加上 `--attribution-feedback curves ig directional`。框架先检查完整的五折对照，再把十列配对差、标准误和退步折数按增幅从低到高提供给智能体。反馈只使用本地开发结果。使用同一批数据修改方法后，需另行独立验证。这里的真实数据表不含两个合成任务，也不代表官方排名。
+
+### 本地开发对照
+
+在 [ResearchGym 0adc08e 的时间序列任务](https://github.com/Anikethh/ResearchGym/tree/0adc08e93754b606d8a76055ed2f1c9574504312/tasks/test/time-series-explanation) 上，用相同的 25 个 GRU 模型对比积分梯度（IG）和上述候选排序。每组 5 折，种子 42，每折 100 轮，替换 10% 的位置。训练使用本地 PyTorch 循环和上游分类器，IG 使用 50 点高斯求积。上游 `grading/grade.sh` 汇总原生 CSV，框架独立重算均值和标准误。结果保留 4 位小数。
+
+| 数据集 | IG 均值替换 | 候选均值替换 | IG 置零 | 候选置零 |
+| --- | ---: | ---: | ---: | ---: |
+| PAM | 0.4492 | 0.5717 | 0.6091 | 0.8286 |
+| Boiler | 0.7639 | 2.4718 | 0.7541 | 3.2827 |
+| Epilepsy | 0.0521 | 0.0573 | 0.0539 | 0.0586 |
+| Wafer | 0.4777 | 0.7535 | 0.4777 | 0.7535 |
+| Freezer | 0.3945 | 0.4697 | 0.3945 | 0.4697 |
+
+50 个配对结果中有 4 个退步，分布于 Epilepsy 和 Freezer。25 个模型上的排序均已用库接口复跑，逐折排名摘要一致。CPD 累加相邻预测的变化，因此可以大于 1。算法修改参考了同一批数据上的前一轮结果，以上为本地开发对照。尚未覆盖两张合成数据表，不能据此确定官方名次。
 
 ## 复核 ResearchGym 持续学习实验
 
