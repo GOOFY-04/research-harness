@@ -6,6 +6,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -17,6 +18,44 @@ from harness.core.conversation import ask, exchange_dir
 
 MODEL = "current-conversation"
 MAX_BYTES = 2 * 1024 * 1024
+
+
+def _mapped_uid(mapping, uid):
+    ranges = [tuple(map(int, line.split())) for line in mapping.splitlines()]
+    if uid <= 0 or (0, uid, 1) not in ranges:
+        raise ValueError("Expected a rootless Docker namespace owned by this user")
+    for start, outer, size in ranges:
+        if start <= uid < start + size:
+            mapped = outer + uid - start
+            if mapped > 0 and mapped != uid:
+                return mapped
+    raise ValueError("No subordinate mapping for the ASI container user")
+
+
+@contextmanager
+def rootless_tmp(pidfile):
+    """Isolate the writable scratch space of a local Linux rootless daemon."""
+    if pidfile is None:
+        yield {}
+        return
+    host = os.environ.get("DOCKER_HOST", "")
+    if not sys.platform.startswith("linux") or not host.startswith("unix:///") or os.getenv("DOCKER_CONTEXT"):
+        raise ValueError("Expected local Linux DOCKER_HOST without a context override")
+    pid = int(pidfile.read_text(encoding="ascii").strip())
+    proc = Path("/proc") / str(pid)
+    argv = (proc / "cmdline").read_bytes().decode().split("\0")
+    if (Path(argv[0]).name != "dockerd" or "--rootless" not in argv or f"--host={host}" not in argv
+            or f"--pidfile={pidfile.resolve()}" not in argv or not Path(host[7:]).is_socket()):
+        raise ValueError("PID file does not match the local rootless Docker endpoint")
+    uid = os.getuid()
+    mapped = _mapped_uid((proc / "uid_map").read_text(encoding="ascii"), uid)
+    # The upstream CLI sets --user to the host UID. In a rootless
+    # namespace that UID maps to a subordinate user on bind mounts.
+    # Restrict default ACLs to a private, disposable scratch tree.
+    with tempfile.TemporaryDirectory(prefix=".asi-scratch-", dir=Path.home()) as root:
+        subprocess.run(["setfacl", "-m", f"d:u:{mapped}:rwx,d:u:{uid}:rwx,d:g::---,d:o::---", root],
+                       check=True)
+        yield {"TMPDIR": root}
 
 
 def _messages(body):
@@ -141,6 +180,8 @@ def main():
     parser.add_argument("--task", required=True, action="append", help="One domain.task (repeatable)")
     parser.add_argument("--prompt-level", choices=("b1", "b2", "b3", "b4"), required=True)
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--rootless-pidfile", type=Path,
+                        help="Local Linux rootless dockerd PID file for private scratch ACLs")
     args = parser.parse_args()
     if (not all(re.fullmatch(r"[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+", t) for t in args.task)
             or len(set(args.task)) != len(args.task) or args.timeout < 1):
@@ -154,11 +195,12 @@ def main():
     for folder in (output, args.instances_dir.resolve(), args.tasks_dir.resolve()):
         if queue.is_relative_to(folder) or folder.is_relative_to(queue):
             parser.error("Keep the conversation directory separate from benchmark files")
-    with relay(args.timeout, len(args.task)) as (url, token, received):
+    with rootless_tmp(args.rootless_pidfile) as scratch, relay(args.timeout, len(args.task)) as service:
+        url, token, received = service
         config = {"model": MODEL, "api_protocol": "openai", "api_base": url,
                   "network_policy": "model-only"}
         # Use a throwaway local credential only in the child environment.
-        env = dict(os.environ, OPENAI_API_KEY=token, OPENAI_API_BASE=url, OPENAI_BASE_URL=url,
+        env = dict(os.environ, **scratch, OPENAI_API_KEY=token, OPENAI_API_BASE=url, OPENAI_BASE_URL=url,
                    NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", LITELLM_LOCAL_MODEL_COST_MAP="True")
         run = subprocess.run([
             sys.executable, "-m", "ai4sci_bench.cli", "run",

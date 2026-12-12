@@ -122,6 +122,24 @@ asibench submit --results-dir "$NEW_RUN" --no-upload \
   --note "Supervised local conversation relay. Provider identity and usage unverified."
 ```
 
+### 本机 rootless Docker 的写入权限
+
+若在 Linux 或 WSL 使用本机 rootless Docker，上游传入的 `--user` 可能映射为宿主机的另一个 UID。只生成源码的题目可能正常，写入数组或表格时却会触发 `PermissionError`。可以在 `asi_direct` 命令中追加 `--rootless-pidfile "$PIDFILE"`，其中 `PIDFILE` 指向当前守护进程的 PID 文件。
+
+该选项要求 `DOCKER_HOST` 为本地 Unix 套接字，未设 `DOCKER_CONTEXT`，且守护进程使用显式的 `--rootless --host=... --pidfile=...` 参数。工具从对应进程的 `uid_map` 读取映射，使用 `setfacl` 为本次运行在主目录下单独创建的临时目录设置默认访问权限。子进程结束时清理该目录。输入数据目录、结果目录和评测器的容器参数均保持原状。
+
+### 复核两个种子的同一份程序
+
+公开开发完成后，可对另一组实例提交同一程序，直接由上游运行器计算新输入的产物。保留两个原始运行目录和公开报告，在本机运行下列检查。
+
+```bash
+python -m harness.benchmarks.asi_transfer "$SCORED_31415" "$RUN_42"
+```
+
+每个目录应只包含同一组任务，每题一个提示层级和一次尝试。检查器要求两次运行均通过 `asi_direct` 的 Docker 和网络记录检查，核对公开报告的任务、相对结果路径和计分状态。它逐文件重算长度及 SHA-256，要求两次的镜像、产物文件名集合和唯一顶层 Python 程序一致。新输入通常会产生不同的数值文件，故分别与各自的运行清单核对。检查器不执行产物，也不读取答案目录。
+
+输出只含公开开发分数和本地记录，`seed42_score` 和供应商用量保持为空。文件摘要不能证明成绩的真实性、提示内容一致、首次作答、模型身份或参评资格。若任务要求不同文件或多文件程序，应按该任务的提交协议另行检查。
+
 ## 复核 ResearchGym 持续学习实验
 
 用上游 `grade.py` 分别汇总两种方法的相同数据表。每次把 `--json-out` 指向对应日志目录下的 JSON 文件。每份 `.log` 只记录一次运行，包含一行 `seed: 1992` 之类的种子声明和一行 `nb_tasks: 10` 之类的阶段数声明。每个阶段依次写入 `CNN: {'total': 89.5}` 和 `Average Accuracy (CNN): 89.5`，后者使用从第一阶段至当前阶段的未舍入均值。支持 CIFAR100、CUB200、ImageNet-A 和 ImageNet-R 的上游表结构。
@@ -131,3 +149,15 @@ python -m harness.benchmarks.continual baseline/summary.json candidate/summary.j
 ```
 
 复核器仅在汇总文件所在目录读取同名日志。它逐阶段重算累计均值、最终准确率 Acc 和阶段平均准确率 AAA，再核对跨种子的均值及标准误。少一阶段、种子重复、汇总数据不一致或两边的任务拆分不同都会中止比较。输出按数据集、阶段数和种子配对，差值单位为百分点。仅当每一对的 Acc 与 AAA 都没有退步并且至少有一项提升时，`improved_endpoints_without_regression` 才成立。另看 `regressed_stages` 和 `stage_deltas` 判断中途是否退步。该复核器只检查日志内容，无法确认权重、数据划分或训练过程一致。
+
+对固定的两种方法做完整比较时，可用 `--suite` 要求四套数据、六个任务划分以及每个划分的 1992、1993、1994 三个种子。用 `--also` 添加各自的汇总文件。每一侧可用一份包含多张表的汇总，也可分开放置。缺少任一划分、重复使用同一日志或种子不匹配时会停止比较。
+
+```bash
+python -m harness.benchmarks.continual --suite \
+    base/cifar100-summary.json new/cifar100-summary.json \
+    --also base/cub200-summary.json new/cub200-summary.json \
+    --also base/imagenet_a-summary.json new/imagenet_a-summary.json \
+    --also base/imagenet_r-summary.json new/imagenet_r-summary.json
+```
+
+`splits` 列出每个划分两种方法的均值及变化。`dataset_macro_delta` 先在 ImageNet-R 内平均 5、10、20 阶段的三个变化值，再与其余三个数据集等权平均，仅供开发比较。`regressed_pairs` 统计两项指标中任一项下滑的配对数量，总计 18 对。不同版本的数据划分、去重实验和原始测试集的结果应分别报告。

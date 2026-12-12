@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import sys
@@ -6,7 +7,24 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from harness.benchmarks import asi_direct
+from harness.benchmarks import asi_direct, asi_transfer
+
+
+def test_rootless_namespace_maps_the_user_and_requires_the_matching_owner():
+    assert asi_direct._mapped_uid("0 1000 1\n1 100000 65536", 1000) == 100999
+    assert asi_direct._mapped_uid("0 1000 1\n1 200000 100\n101 60000 2000", 1000) == 60899
+    for bad in ("0 0 4294967295", "0 1001 1\n1 100000 65536", "0 1000 1\n1 50000 99"):
+        with pytest.raises(ValueError):
+            asi_direct._mapped_uid(bad, 1000)
+
+
+def test_rootless_scratch_is_opt_in_and_refuses_remote_daemons(monkeypatch, tmp_path):
+    with asi_direct.rootless_tmp(None) as env:
+        assert env == {}
+    monkeypatch.setenv("DOCKER_HOST", "tcp://example.invalid")
+    with pytest.raises(ValueError, match="local Linux"):
+        with asi_direct.rootless_tmp(tmp_path / "pid"):
+            pytest.fail("Unexpected rootless context")
 
 
 def request(url, token, **overrides):
@@ -72,6 +90,64 @@ def result(output, task):
                                       "image_identity": "sha256:" + "0" * 64}}}
     path.write_text(json.dumps(row))
     return path, row
+
+
+def write_run(folder, seed, *, script=b"print(3)", image=None):
+    task = "math.unit"
+    old, row = result(folder, task)
+    old.unlink()
+    row.update(instance_id=task + "__seed" + str(seed), attempt=1)
+    if image:
+        row["provenance"]["sandbox"]["image_identity"] = image
+    path = old.parent / (row["instance_id"] + "__b4.json")
+    outputs = path.with_suffix(".outputs")
+    outputs.mkdir()
+    files = []
+    for name, content in {"solution.py": script, "data.csv": str(seed).encode()}.items():
+        (outputs / name).write_bytes(content)
+        files.append(dict(path=name, bytes=len(content), sha256=hashlib.sha256(content).hexdigest()))
+    row["agent_output"]["persisted_outputs"] = dict(dir=outputs.name, files=files)
+    path.write_text(json.dumps(row))
+    if seed == 31415:
+        score = dict(task_id=task, prompt_level="b4", attempt=1, instance_id=row["instance_id"],
+                     evaluation_status="completed", scorer_internal_error=False,
+                     source_result=task + "/" + path.name, final_score=0, max_score=100)
+        report = dict(repo="seed31415", official=False, score_scope="public_local", schema_version=2,
+                      instance_count=1, results=[score])
+        (folder / "local_score_seed31415.json").write_text(json.dumps(report))
+    return outputs
+
+
+def test_transfer_checks_real_outputs_and_keeps_the_second_seed_unscored(tmp_path):
+    a, b = tmp_path / "public", tmp_path / "next"
+    write_run(a, 31415)
+    outputs = write_run(b, 42)
+    summary = asi_transfer.audit_transfer(a, b)
+    assert summary["pairs"][0]["public_score"] == 0 and summary["pairs"][0]["file_count"] == 2
+    assert summary["seed42_score"] is None and not summary["official"]
+    (outputs / "data.csv").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest"):
+        asi_transfer.audit_transfer(a, b)
+
+
+@pytest.mark.parametrize("change", ["script", "image", "task", "source", "seed", "scorer"])
+def test_transfer_rejects_mixed_runs(tmp_path, change):
+    a, b = tmp_path / "public", tmp_path / "next"
+    write_run(a, 31415)
+    write_run(b, 50 if change == "seed" else 42, script=b"pass" if change == "script" else b"print(3)",
+              image="sha256:" + "a" * 64 if change == "image" else None)
+    if change == "task":
+        (a / "math.missing").mkdir()
+    if change in ("source", "scorer"):
+        path = a / "local_score_seed31415.json"
+        report = json.loads(path.read_text())
+        if change == "source":
+            report["results"][0]["source_result"] = "../wrong.json"
+        else:
+            report["results"][0]["details"] = {"evaluator_unavailable": True}
+        path.write_text(json.dumps(report))
+    with pytest.raises(ValueError):
+        asi_transfer.audit_transfer(a, b)
 
 
 @pytest.mark.parametrize("field,change", [

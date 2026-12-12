@@ -189,6 +189,21 @@ def test_extra_aggregate_scores_are_bounded_and_never_include_records():
     assert not any(k in " ".join(lines) for k in ("truth", "per_root", "label_accuracy", "sensitive"))
 
 
+def test_scientific_aggregate_feedback_excludes_examples_and_labels():
+    component = dict(scorer_name="numerical:relative_l2", score=75, max_score=100, details={
+        "relative_l2": .04, "outlier_detection": {"precision": .9, "recall": 3, "examples": [1]},
+        "component_scores": {"mean_performance": 22, "x\ny": 99},
+        "per_category": {"late": {"earned": 20, "available": 60, "reference": 5},
+                         "invalid": {"earned": 5, "available": "unknown"}},
+        "per_case": {"case1": {"score": 99}}, "brier": float("nan")})
+    assert list(feedback._score_lines(component)) == [
+        "numerical:relative_l2: 75 / 100", "relative_l2: 0.04", "outlier_detection.precision: 0.9",
+        "mean_performance: 22 points", "late: 20 / 60"]
+    for name in ("a:b:c", "a:b\nunsafe", "a:" + "x" * 100, None):
+        with pytest.raises(ValueError):
+            list(feedback._score_lines(dict(component, scorer_name=name)))
+
+
 def test_candidate_is_bound_to_input_and_exact_collected_outputs(tmp_path):
     work, instances = tmp_path / "work", tmp_path / "instances"
     row = result()

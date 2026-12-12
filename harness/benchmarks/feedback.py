@@ -165,7 +165,8 @@ def _score_lines(component):
     if not all(_number(component[k]) for k in ("score", "max_score")):
         raise ValueError("Invalid component scores")
     name = component["scorer_name"]
-    if not re.fullmatch(r"[\w. -]{1,100}", name):
+    if (not isinstance(name, str) or len(name) > 100
+            or not re.fullmatch(r"[\w. -]+(?::[\w.-]+)?", name)):
         raise ValueError("Invalid scorer name")
     yield f"{name}: {component['score']} / {component['max_score']}"
     details = component.get("details")
@@ -185,7 +186,16 @@ def _score_lines(component):
             yield f"{label}: {value} points"
         elif _fraction(label, value):
             yield f"{label}: fraction {value}"
-    for key in ("channel_scores_raw_100", "dimensions"):
+        elif label in {"relative_l2", "uncertainty_mae", "brier", "false_wall_rate"} and _number(value):
+            yield f"{label}: {value}"
+        elif label == "outlier_detection" and isinstance(value, dict):
+            for metric in ("f1", "precision", "recall", "brier"):
+                number = value.get(metric)
+                if _number(number) and 0 <= number <= 1:
+                    yield f"{label}.{metric}: {number}"
+    # Restrict nested feedback to known aggregate schemas. In particular
+    # do not flatten individual evaluation cases or reference trajectories.
+    for key in ("channel_scores_raw_100", "dimensions", "component_scores", "per_category"):
         scores = details.get(key)
         if not isinstance(scores, dict):
             continue
@@ -195,6 +205,9 @@ def _score_lines(component):
             if key == "dimensions":
                 if isinstance(value, dict) and all(_number(value.get(k)) for k in ("score", "weight")):
                     yield f"{label}: score {value['score']}, weight {value['weight']}"
+            elif key == "per_category":
+                if isinstance(value, dict) and all(_number(value.get(k)) for k in ("earned", "available")):
+                    yield f"{label}: {value['earned']} / {value['available']}"
             elif _number(value):
                 yield f"{label}: {value} points"
 

@@ -50,9 +50,10 @@ def _curve(folder, log, stages):
                            "acc": values[-1], "aaa": statistics.fmean(values), "curve": values}
 
 
-def audit(summary):
+def audit(summary, *, used_logs=None):
     """Recover each seed's measurements and check them against grade.py."""
     result = {}
+    used_logs = set() if used_logs is None else used_logs
     for table in json.loads(summary.read_text(encoding="utf-8"))["tables"]:
         name = table["table"]
         if name not in SPLITS:
@@ -66,11 +67,16 @@ def audit(summary):
                 raise ValueError("Inconsistent or duplicate dataset")
             runs = {}
             for log in row["log_paths"]:
+                path = (summary.parent / PureWindowsPath(log).name).resolve()
+                if path in used_logs:
+                    raise ValueError("Duplicate log in continual-learning reports")
+                used_logs.add(path)
                 seed, measurements = _curve(summary.parent, log, key[1])
                 if seed in runs:
                     raise ValueError("Duplicate seed")
                 runs[seed] = measurements
-            if not runs or sorted(runs) != row["seeds"] or len(runs) != row["num_runs"]:
+            if (not runs or any(type(seed) is not int for seed in row["seeds"])
+                    or sorted(runs) != row["seeds"] or len(runs) != row["num_runs"]):
                 raise ValueError("Incomplete seed set")
             for field in ("acc", "aaa"):
                 values = [r[field] for r in runs.values()]
@@ -85,8 +91,7 @@ def audit(summary):
     return result
 
 
-def compare(baseline, candidate):
-    a, b = audit(baseline), audit(candidate)
+def _paired(a, b):
     if a.keys() != b.keys() or any(a[k].keys() != b[k].keys() for k in a):
         raise ValueError("Dataset, task split or seed mismatch")
     pairs = []
@@ -103,12 +108,64 @@ def compare(baseline, candidate):
             "regressed_stages": sum(d < 0 for p in pairs for d in p["stage_deltas"])}
 
 
+def compare(baseline, candidate):
+    return _paired(audit(baseline), audit(candidate))
+
+
+def _collect(reports):
+    runs, used = {}, set()
+    for summary in reports:
+        records = audit(summary, used_logs=used)
+        if runs.keys() & records.keys():
+            raise ValueError("Duplicate continual-learning split")
+        runs.update(records)
+    expected = {(name, n) for name, splits in SPLITS.values() for n in splits}
+    if runs.keys() != expected or any(set(row) != {1992, 1993, 1994} for row in runs.values()):
+        raise ValueError("Expected six splits and seeds 1992, 1993, 1994 on each split")
+    return runs
+
+
+def compare_suite(baselines, candidates):
+    """Audit the entire task before comparing two fixed sets of reports."""
+    a, b = _collect(baselines), _collect(candidates)
+    result = _paired(a, b)
+    splits = []
+    for dataset, count in sorted(a):
+        key = dataset, count
+        row = {"dataset": dataset, "num_tasks": count}
+        for metric in ("acc", "aaa"):
+            before = statistics.fmean(r[metric] for r in a[key].values())
+            after = statistics.fmean(r[metric] for r in b[key].values())
+            row[metric] = {"baseline": before, "candidate": after, "delta": after - before}
+        splits.append(row)
+    result["splits"] = splits
+    result["regressed_pairs"] = sum(min(p["acc_delta"], p["aaa_delta"]) < 0 for p in result["pairs"])
+    # The three ImageNet-R schedules share observations. Do not count
+    # overlapping prefixes as independent trials or as three datasets.
+    result["dataset_macro_delta"] = {
+        metric: statistics.fmean(
+            statistics.fmean(s[metric]["delta"] for s in splits if s["dataset"] == dataset)
+            for dataset, _ in SPLITS.values()
+        ) for metric in ("acc", "aaa")
+    }
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--suite", action="store_true", help="Require all six splits and three seeds")
+    parser.add_argument("--also", nargs=2, action="append", type=Path, default=[],
+                        metavar=("BASELINE", "CANDIDATE"), help="Extra reports for --suite")
     args = parser.parse_args()
-    print(json.dumps(compare(args.baseline, args.candidate), indent=2, allow_nan=False))
+    if args.suite:
+        result = compare_suite(*zip((args.baseline, args.candidate), *args.also))
+    elif args.also:
+        parser.error("--also needs --suite")
+    else:
+        result = compare(args.baseline, args.candidate)
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
