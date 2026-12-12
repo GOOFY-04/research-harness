@@ -177,6 +177,82 @@ def test_feedback_binds_inputs_and_filters_grader_details(tmp_path):
         feedback.revision_context(work, path, instances)
 
 
+def test_extra_aggregate_scores_are_bounded_and_never_include_records():
+    component = result()["score_results"][0]
+    component["details"].update(diverged_recall=1.0, predicted_precision=.5,
+                                label_accuracy=2, truth=12, per_root=[{"precision": 0.0}],
+                                pairs={"score": 17, "auprc": .42, "truth": [3, 4]})
+    lines = list(feedback._score_lines(component))
+    assert "diverged_recall: fraction 1.0" in lines
+    assert "predicted_precision: fraction 0.5" in lines
+    assert "pairs.auprc: fraction 0.42" in lines
+    assert not any(k in " ".join(lines) for k in ("truth", "per_root", "label_accuracy", "sensitive"))
+
+
+def test_candidate_is_bound_to_input_and_exact_collected_outputs(tmp_path):
+    work, instances = tmp_path / "work", tmp_path / "instances"
+    row = result()
+    previous = instances / row["instance_id"]
+    for root, prompt in ((work, "prompt.md"), (previous, "prompt_b3.md")):
+        (root / "data").mkdir(parents=True)
+        (root / prompt).write_text("same public prompt")
+        (root / "data/x").write_text("measurements")
+    info = {"task_id": "task_" + hashlib.sha256(b"math.unit").hexdigest()[:12],
+            "prompt_level": "b3", "expected_outputs": [{"name": "a"}, {"name": "b"}]}
+    atomic_json(work / "task_info.json", info)
+    path = report(tmp_path / "score.json", row)
+    archive = tmp_path / "private"
+    store = feedback.CandidateStore(archive, work, ["a", "b"])
+
+    async def run(code, timeout):
+        if code == "fit()":
+            for key in ["a", "b"]:
+                (work / key).write_text(key)
+        return True, "unrelated private logs"
+
+    asyncio.run(store.capture(run, "fit()", 5))
+    asyncio.run(store.capture(run, "check()", 5))
+    assert store.save()
+    outputs = (tmp_path / row["source_result"]).with_suffix(".outputs")
+    outputs.mkdir(parents=True)
+    for key in ["a", "b"]:
+        (outputs / key).write_text(key)
+    context = feedback.revision_context(work, path, instances, store=store)
+    assert "fit()" in context and "check()" not in context and "private logs" not in context
+    assert "fit()" not in feedback.revision_context(work, path, instances)
+    (outputs / "b").write_text("other result")
+    assert store.lookup(outputs) is None
+    (outputs / "b").write_text("b")
+    (work / "data/x").write_text("new measurements")
+    assert store.lookup(outputs) is None
+    (work / "data/x").write_text("measurements")
+    stored, = archive.glob("*.json")
+    record = json.loads(stored.read_text())
+    atomic_json(stored, {**record, "source": "changed()"})
+    with pytest.raises(ValueError, match="Invalid candidate"):
+        store.lookup(outputs)
+
+
+def test_candidate_store_rejects_partial_and_failed_attempts(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ValueError, match="outside"):
+        feedback.CandidateStore(work / "store", work, ["a"])
+    store = feedback.CandidateStore(tmp_path / "store", work, ["a", "b"])
+
+    async def run(code, timeout):
+        (work / "a").write_text(code)
+        if code != "partial":
+            (work / "b").write_text(code)
+        return code != "failed", ""
+
+    asyncio.run(store.capture(run, "failed", 5))
+    assert not store.save()
+    asyncio.run(store.capture(run, "complete", 5))
+    asyncio.run(store.capture(run, "partial", 5))
+    assert not store.save()
+
+
 @pytest.mark.parametrize("override", [{"official": True}, {"repo": "seed42"}, {"instance_count": 2}])
 def test_only_public_complete_reports(tmp_path, override):
     path = report(tmp_path / "trial.json", result(), **override)
@@ -225,3 +301,17 @@ def test_development_comparison(tmp_path):
     for bad in ([result(), result()], [result(float("inf"))], [result(101)]):
         with pytest.raises(ValueError):
             feedback.compare(before, report(after, *bad))
+
+
+def test_select_baseline_never_combines_or_regresses_attempts(tmp_path):
+    paths = [report(tmp_path / str(i), result(a), result(b, attempt=2))
+             for i, (a, b) in enumerate([(20, 50), (30, 50), (60, 45), (20, 10), (30, 50)])]
+    best, decisions = feedback.select_baseline(paths)
+    assert best == paths[1]
+    assert [step["promoted"] for step in decisions] == [True, False, False, False]
+    assert decisions[1]["total_delta"] == 25 and decisions[1]["regressions"] == 1
+    assert decisions[2]["total_delta"] == -50
+    with pytest.raises(ValueError, match="unmatched"):
+        feedback.select_baseline([*paths, report(tmp_path / "partial", result(80))])
+    with pytest.raises(ValueError, match="complete"):
+        feedback.select_baseline([report(tmp_path / "broken", result(scorer_internal_error=True))])

@@ -196,6 +196,10 @@ def add_parser(commands):
                         help="Require a successful check run after the first complete submission")
     parser.add_argument("--development", nargs=2, type=Path, metavar=("REPORT", "INSTANCES"),
                         help="Revise a matching ASI seed31415 candidate using public local scores")
+    parser.add_argument("--candidate-store", type=Path, metavar="PRIVATE_DIR",
+                        help="Keep producing code for local ASI tasks without a Python deliverable")
+    parser.add_argument("--challenger", type=Path, action="append", metavar="REPORT",
+                        help="Try a matched public report against the development baseline (repeatable)")
 
 
 def execute(args, config):
@@ -206,11 +210,28 @@ def execute(args, config):
         if any(exchange_dir().is_relative_to(root) for root in [workspace, *runtime_roots()]):
             raise ValueError("Keep the conversation exchange outside the workspace and runtime")
     instruction, required = contract(args.suite, workspace)
+    if args.challenger and not args.development:
+        raise ValueError("--challenger requires a development baseline")
+    store = None
+    if args.candidate_store:
+        if args.suite != "asi":
+            raise ValueError("--candidate-store requires --suite asi")
+        if any(args.candidate_store.resolve().is_relative_to(root) for root in runtime_roots()):
+            raise ValueError("Keep the candidate store outside the runtime")
+        if not any(name.endswith(".py") for name in required):
+            from .feedback import CandidateStore
+            store = CandidateStore(args.candidate_store, workspace, required)
+            instruction += ("\nTo make the result reproducible, generate all requested data files "
+                            "in one self-contained Python block. Separate checks can follow.")
     if args.development:
         if args.suite != "asi":
             raise ValueError("--development requires --suite asi")
-        from .feedback import revision_context
-        instruction += "\n" + revision_context(workspace, *args.development)
+        from .feedback import revision_context, select_baseline
+        baseline, instances = args.development
+        if args.challenger:
+            baseline, decisions = select_baseline([baseline, *args.challenger])
+            print(json.dumps({"development_decisions": decisions}), flush=True)
+        instruction += "\n" + revision_context(workspace, baseline, instances, store=store)
 
     async def check():
         return check_outputs(workspace, args.suite, required)
@@ -218,8 +239,14 @@ def execute(args, config):
     async def run(code, timeout):
         return await run_python(workspace, code, timeout)
 
+    async def execute_block(code, timeout):
+        return await store.capture(run, code, timeout) if store else await run(code, timeout)
+
     print(json.dumps({"agent": "GOOFY-04/research-harness", "model": client.model,
                       "suite": args.suite}), flush=True)
-    print(asyncio.run(solve(client, instruction, run, check, seconds=args.seconds,
-                            steps=args.steps, required=required, verify=args.verify)))
+    summary = asyncio.run(solve(client, instruction, execute_block, check, seconds=args.seconds,
+                                steps=args.steps, required=required, verify=args.verify))
+    if store:
+        print(json.dumps({"candidate_saved": store.save()}), flush=True)
+    print(summary)
     return 0

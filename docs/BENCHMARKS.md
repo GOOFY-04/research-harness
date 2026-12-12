@@ -77,3 +77,32 @@ python -m harness.benchmarks.feedback \
 ```
 
 比较器按实例、提示层级和尝试编号配对。缺失、未计分或分数尺度不同的记录会进入 `excluded`，此时总差值为空。如果顶层显示完成，但子项标明裁判不可用或评分器内部错误，该记录同样会被排除在自动比较和开发反馈之外。有效的零分会保留。只有全部配对且每项都未下降、合计有提升时，`improved_without_regression` 才为真。这项比较不验证硬件、运行预算或评测版本，也不证明能在新任务上泛化。正式保留改动前还需要固定条件的独立复测。
+
+### 在多轮开发中选择基线
+
+某些任务仅收集 CSV 和数组文件，上一轮提交中没有可供修订的源码。指定 `--candidate-store` 可以把生成全套产物的 Python 代码保存在独立私有目录。请在第一次运行时启用，并在后续开发轮次中使用同一目录。只在公开开发任务中使用此选项。
+
+```bash
+python main.py --config configs/conversation.yaml benchmark --suite asi \
+  --workspace "$AGENT_WORKSPACE" --verify \
+  --candidate-store "$PRIVATE_DIR/candidates" \
+  --development "$RUN_A/local_score_seed31415.json" "$INSTANCES" \
+  --challenger "$RUN_B/local_score_seed31415.json" \
+  --challenger "$RUN_C/local_score_seed31415.json"
+```
+
+此例依次比较 B、C 与当前保留的整组结果。每次改用新基线都要求所有配对项无退步且总分上升，平分时保留现有版本。任务集合、提示层级、尝试编号或计分尺度不匹配时停止比较。运行日志中的 `development_decisions` 记录各轮总分差、退步项数和选择决定。比较基于报告内的成绩，请自行确保两轮使用相同预算和环境。代理可以看到选中版本的分项得分及部分汇总指标，例如查准率、召回率和 AUPRC。
+
+候选目录应位于代理工作区和 Python 运行时之外，并对其他用户保密。只有不收集 Python 文件的任务才会启用代码记录。生成代码需在一个成功执行的代码块内写出全部指定文件，大小上限为 60,000 字节。后续只读检查不会覆盖代码，局部改写会使该记录失效。运行日志中的 `candidate_saved` 表明本轮是否成功记录。资料可能含有模型构造的敏感内容，请勿提交到仓库。
+
+再次使用 `--development` 时，框架核对匿名任务标识、提示层级、提示原文、可见数据和已收集的产物摘要。匹配后只把旧代码作为文本提供给对话。没有匹配记录时仍可使用分数反馈。摘要用于排查误配，无法证明记录来源可信。上游若重新编码 CSV 或数组，文件摘要可能发生变化。
+
+## 复核 ResearchGym 持续学习实验
+
+用上游 `grade.py` 分别汇总两种方法的相同数据表。每次把 `--json-out` 指向对应日志目录下的 JSON 文件。每份 `.log` 只记录一次运行，包含一行 `seed: 1992` 之类的种子声明和一行 `nb_tasks: 10` 之类的阶段数声明。每个阶段依次写入 `CNN: {'total': 89.5}` 和 `Average Accuracy (CNN): 89.5`，后者使用从第一阶段至当前阶段的未舍入均值。支持 CIFAR100、CUB200、ImageNet-A 和 ImageNet-R 的上游表结构。
+
+```bash
+python -m harness.benchmarks.continual baseline/summary.json candidate/summary.json
+```
+
+复核器仅在汇总文件所在目录读取同名日志。它逐阶段重算累计均值、最终准确率 Acc 和阶段平均准确率 AAA，再核对跨种子的均值及标准误。少一阶段、种子重复、汇总数据不一致或两边的任务拆分不同都会中止比较。输出按数据集、阶段数和种子配对，差值单位为百分点。仅当每一对的 Acc 与 AAA 都没有退步并且至少有一项提升时，`improved_endpoints_without_regression` 才成立。另看 `regressed_stages` 和 `stage_deltas` 判断中途是否退步。该复核器只检查日志内容，无法确认权重、数据划分或训练过程一致。
