@@ -261,3 +261,23 @@ def test_transfer_rejects_unmatched_figure_extension(tmp_path):
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="Different figure"):
         asi_transfer.audit_transfer(a, b)
+
+
+def test_incomplete_judge_still_requires_exact_transfer(tmp_path):
+    a, b = tmp_path / "public", tmp_path / "next"
+    write_run(a, 31415)
+    files = write_run(b, 42)
+    path = a / "local_score_seed31415.json"
+    report = json.loads(path.read_text())
+    report["results"][0]["details"] = {"parts": [{"evaluator_unavailable": True}]}
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="public score"):
+        asi_transfer.audit_transfer(a, b)
+    result = asi_transfer.audit_transfer(a, b, report_incomplete=True)
+    assert result["incomplete_public_tasks"] == ["math.unit"]
+    pair, = result["pairs"]
+    assert pair["public_score"] is None and pair["public_max"] is None
+    assert result["seed42_score"] is None and not result["official"]
+    (files / "data.csv").write_text("tampered")
+    with pytest.raises(ValueError, match="digest"):
+        asi_transfer.audit_transfer(a, b, report_incomplete=True)

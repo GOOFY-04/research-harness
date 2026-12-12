@@ -53,20 +53,30 @@ def _check_tasks(folder, expected):
             raise ValueError("Require one matching prompt level per task")
 
 
-def audit_transfer(public, candidate):
-    """Compare checksummed output programs, never extrapolate a seed42 score."""
+def audit_transfer(public, candidate, *, report_incomplete=False):
+    """Compare both programs and output inventories without inferring a seed42 score.
+
+    By default every public evaluation must be complete. For artifact diagnostics
+    only, report_incomplete lists unfinished tasks and withholds both score fields.
+    No missing task, broken transfer or malformed score is tolerated.
+    """
     report = public / "local_score_seed31415.json"
     if report.is_symlink():
         raise ValueError("Linked ASI score report")
     rows = _load(report)
     if not rows or len(rows) != len({r["task_id"] for r in rows}):
         raise ValueError("Expected one public result per task")
+    incomplete = set()
     for row in rows:
         task, level = row["task_id"], row["prompt_level"]
         if (not re.fullmatch(r"[A-Za-z0-9_]+\.[A-Za-z0-9_]+", task)
-                or not _scored(row) or row.get("attempt") != 1
+                or row.get("attempt") != 1
                 or row.get("source_result") != f"{task}/{task}__seed31415__{level}.json"):
             raise ValueError("Missing or mismatched public score")
+        if not _scored(row):
+            if not report_incomplete:
+                raise ValueError("Missing or mismatched public score")
+            incomplete.add(task)
     for folder, seed in ((public, 31415), (candidate, 42)):
         _check_tasks(folder, {r["task_id"]: f"{r['task_id']}__seed{seed}__{r['prompt_level']}" for r in rows})
     pairs = []
@@ -83,8 +93,10 @@ def audit_transfer(public, candidate):
         pairs.append({"task_id": task, "prompt_level": level, "image_identity": a["image_identity"],
                       **({"collect_declared_figures": True} if a.get("collect_declared_figures") else {}),
                       "program": name, "program_sha256": before[name][1], "file_count": len(after),
-                      "public_score": row["final_score"], "public_max": row["max_score"]})
+                      "public_score": None if task in incomplete else row["final_score"],
+                      "public_max": None if task in incomplete else row["max_score"]})
     return {"official": False, "provider_usage": None, "seed42_score": None,
+            **({"incomplete_public_tasks": sorted(incomplete)} if report_incomplete else {}),
             "public_report_sha256": _digest(report), "pairs": pairs}
 
 
@@ -92,8 +104,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public", type=Path, help="Scored seed31415 run directory")
     parser.add_argument("candidate", type=Path, help="Fresh seed42 run directory")
+    parser.add_argument("--report-incomplete", action="store_true",
+                        help="Verify all transfers while withholding incomplete public scores")
     args = parser.parse_args()
-    print(json.dumps(audit_transfer(args.public, args.candidate), indent=2, allow_nan=False))
+    result = audit_transfer(args.public, args.candidate, report_incomplete=args.report_incomplete)
+    print(json.dumps(result, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
