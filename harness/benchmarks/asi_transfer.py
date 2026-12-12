@@ -76,9 +76,12 @@ def audit_transfer(public, candidate):
         b, other, after = _program(candidate, task, task + "__seed42", level)
         if a["image_identity"] != b["image_identity"]:
             raise ValueError("Different Docker images")
+        if a.get("collect_declared_figures") != b.get("collect_declared_figures"):
+            raise ValueError("Different figure collection modes")
         if before.keys() != after.keys() or name != other or before[name] != after[other]:
             raise ValueError("Different program or output contract")
         pairs.append({"task_id": task, "prompt_level": level, "image_identity": a["image_identity"],
+                      **({"collect_declared_figures": True} if a.get("collect_declared_figures") else {}),
                       "program": name, "program_sha256": before[name][1], "file_count": len(after),
                       "public_score": row["final_score"], "public_max": row["max_score"]})
     return {"official": False, "provider_usage": None, "seed42_score": None,

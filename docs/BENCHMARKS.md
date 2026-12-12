@@ -148,6 +148,14 @@ asibench submit --results-dir "$NEW_RUN" --no-upload \
   --note "Supervised local conversation relay. Provider identity and usage unverified."
 ```
 
+### 保留任务要求的图表
+
+在本地 `asi_direct` 命令里加 `--collect-figures`，可以把任务声明为 `type: figure` 的文件随其他产物交给评分器。在本次使用的上游版本中，单轮适配器只收集代码和 `data` 类型的文件。即使绘图成功，漏交图表也会使必交文件检查失败。
+
+该选项在单独的运行进程内使用 `FigureAdapter` 扩展单轮适配器。只收集工作目录内已存在的普通文件，拒绝链接、越界路径和未声明的额外图表。缺图时仍由上游按原规则扣分。原项目文件、题面、访问限制和评分器均保持原状。输出记录中包含 `collect_declared_figures` 标志，跨种子比较要求两次设置一致。此扩展仅用于本地实验，正式参评前须核对主办方要求。
+
+在 seed31415 的 B4 开发复测中，仅更改文件收集方式，激光雷达标定题从缺图导致的 0 分恢复到 87.59 分。相同程序的子集审计题恢复到 100 分。两者都属于交付修复。
+
 ### 本机 rootless Docker 的写入权限
 
 若在 Linux 或 WSL 使用本机 rootless Docker，上游传入的 `--user` 可能映射为宿主机的另一个 UID。只生成源码的题目可能正常，写入数组或表格时却会触发 `PermissionError`。可以在 `asi_direct` 命令中追加 `--rootless-pidfile "$PIDFILE"`，其中 `PIDFILE` 指向当前守护进程的 PID 文件。

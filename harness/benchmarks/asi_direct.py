@@ -182,7 +182,11 @@ def verify_run(output, task, level):
             or network.get("effective") != "model-only" or network.get("enforced") is not True
             or network.get("allowed_routes") != []):
         raise ValueError("Expected a verified Docker run without external tool access")
+    figures = agent["config"].get("collect_declared_figures", False)
+    if type(figures) is not bool or figures != (result.get("agent_name") == "FigureAdapter"):
+        raise ValueError("Mismatched ASI figure collection metadata")
     return {"instance_id": instance, "prompt_level": level, "model": MODEL,
+            **({"collect_declared_figures": True} if figures else {}),
             "sandbox": "os", "image_identity": identity, "official": False,
             "provider_usage": None}
 
@@ -194,6 +198,8 @@ def main():
     parser.add_argument("--task", required=True, action="append", help="One domain.task (repeatable)")
     parser.add_argument("--prompt-level", choices=("b1", "b2", "b3", "b4"), required=True)
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--collect-figures", action="store_true",
+                        help="Local ASI adapter extension to include task-declared figures")
     parser.add_argument("--rootless-pidfile", type=Path,
                         help="Local Linux rootless dockerd PID file for private scratch ACLs")
     args = parser.parse_args()
@@ -213,11 +219,15 @@ def main():
         url, token, received = service
         config = {"model": MODEL, "api_protocol": "openai", "api_base": url,
                   "network_policy": "model-only"}
+        module = "ai4sci_bench.cli"
+        if args.collect_figures:
+            module = "harness.benchmarks.asi_figures"
+            config["collect_declared_figures"] = True
         # Use a throwaway local credential only in the child environment.
         env = dict(os.environ, **scratch, OPENAI_API_KEY=token, OPENAI_API_BASE=url, OPENAI_BASE_URL=url,
                    NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", LITELLM_LOCAL_MODEL_COST_MAP="True")
         run = subprocess.run([
-            sys.executable, "-m", "ai4sci_bench.cli", "run",
+            sys.executable, "-m", module, "run",
             "--agent", "direct_llm", "--agent-config", json.dumps(config),
             "--tasks-dir", str(args.tasks_dir.resolve()), "--instances-dir", str(args.instances_dir.resolve()),
             "--tasks", ",".join(args.task), "--prompt-levels", args.prompt_level, "--instances-per-task", "1",
@@ -229,7 +239,10 @@ def main():
         if not received.is_set():
             raise RuntimeError("Runner finished without all expected local responses")
     for task in args.task:
-        print(json.dumps(verify_run(output, task, args.prompt_level)))
+        verified = verify_run(output, task, args.prompt_level)
+        if args.collect_figures != verified.get("collect_declared_figures", False):
+            raise ValueError("Runner did not use the requested figure collection mode")
+        print(json.dumps(verified))
     return 0
 
 

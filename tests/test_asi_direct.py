@@ -186,7 +186,8 @@ def test_verify_run_rejects_missing_evidence(tmp_path, field, change):
         asi_direct.verify_run(tmp_path, task, "b4")
 
 
-def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("figures", [False, True])
+def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, monkeypatch, figures):
     task = "math.unit"
     output = tmp_path / "out"
     source = tmp_path / "public"
@@ -195,11 +196,12 @@ def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, m
     monkeypatch.setenv("OPENAI_API_KEY", "not-for-local-use")
     monkeypatch.setattr(sys, "argv", ["asi_direct", "--task", task, "--prompt-level", "b4",
                                       "--instances-dir", str(source), "--tasks-dir", str(source),
-                                      "--output-dir", str(output)])
+                                      "--output-dir", str(output)] + (["--collect-figures"] if figures else []))
     monkeypatch.setattr(asi_direct, "ask", lambda *a: "print(1)")
 
     def runner(cmd, *, env):
-        assert cmd[1:4] == ["-m", "ai4sci_bench.cli", "run"]
+        module = "harness.benchmarks.asi_figures" if figures else "ai4sci_bench.cli"
+        assert cmd[1:4] == ["-m", module, "run"]
         assert cmd[cmd.index("--sandbox") + 1] == "os"
         assert "submit" not in cmd and "--agent-cmd" not in cmd
         assert env["OPENAI_API_KEY"] != "not-for-local-use" and env["OPENAI_API_KEY"] not in str(cmd)
@@ -207,10 +209,55 @@ def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, m
         assert cfg["api_base"] == env["OPENAI_BASE_URL"]
         assert cfg["network_policy"] == "model-only"
         assert request(cfg["api_base"], env["OPENAI_API_KEY"])[0] == 200
-        result(output, task)
+        path, row = result(output, task)
+        assert cfg.get("collect_declared_figures", False) is figures
+        if figures:
+            row["agent_name"] = "FigureAdapter"
+            row["provenance"]["agent"]["config"]["collect_declared_figures"] = True
+            path.write_text(json.dumps(row))
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(asi_direct.subprocess, "run", runner)
     assert asi_direct.main() == 0
     with pytest.raises(SystemExit):
         asi_direct.main()
+
+
+def test_collect_only_declared_existing_figures(tmp_path):
+    from harness.benchmarks.asi_figures import include_figures
+
+    (tmp_path / "results").mkdir()
+    for name in ("results/plot.png", "draft.png", "analysis.py"):
+        (tmp_path / name).write_bytes(b"content")
+    selected = [{"type": "figure", "name": "results/plot.png"}] * 2
+    selected += [{"type": "code", "name": "analysis.py"}, {"type": "figure", "name": "absent.png"}]
+    assert include_figures(tmp_path, selected, ["stats.csv"]) == ["stats.csv", "results/plot.png"]
+    for name in ("", "../outside.png", "/root.png", "C:/a.png", "a//b.png"):
+        with pytest.raises(ValueError):
+            include_figures(tmp_path, [{"type": "figure", "name": name}], [])
+
+
+def test_figure_collection_rejects_linked_files(tmp_path):
+    from harness.benchmarks.asi_figures import include_figures
+
+    original = tmp_path / "private"
+    original.write_bytes(b"not a figure")
+    (tmp_path / "plot.png").hardlink_to(original)
+    with pytest.raises(ValueError, match="Linked"):
+        include_figures(tmp_path, [{"type": "figure", "name": "plot.png"}], [])
+
+
+def test_transfer_rejects_unmatched_figure_extension(tmp_path):
+    a, b = tmp_path / "public", tmp_path / "next"
+    write_run(a, 31415)
+    write_run(b, 42)
+    path = next(b.glob("*/*__b4.json"))
+    data = json.loads(path.read_text())
+    data["agent_name"] = "FigureAdapter"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="metadata"):
+        asi_transfer.audit_transfer(a, b)
+    data["provenance"]["agent"]["config"]["collect_declared_figures"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="Different figure"):
+        asi_transfer.audit_transfer(a, b)
