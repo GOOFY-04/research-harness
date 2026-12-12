@@ -27,6 +27,8 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 
 该模式需要对话助手持续参与，不会启动新的聊天会话，也无法提供由模型供应商签发的身份、用量或成本记录。`current-conversation` 是本地标签。配置不会调用付费 API。外部评测工具可能另有裁判或检索服务，启用前单独检查其费用和权限。
 
+在工作区命令中加入 `--verify` 可以增加一次交付检查。首次 `FINISH` 且文件齐备后，代理会收到重新读取产物、核对约束、独立计算误差的要求。它必须再次成功执行 Python 并通过文件检查才能结束。整个过程共用原有时间和轮次，至少需要四轮。该功能能检查执行状态，检查内容是否充分仍需结合测试和上游评分判断。
+
 ## 各评测的入口
 
 | 评测 | 代理接口 | 本地验证范围 |
@@ -36,6 +38,26 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 | [ResearchGym](https://github.com/Anikethh/ResearchGym) | `--suite researchgym`，读取 `task_description.md` | 在准备好的工作区写代码和检查日志。GPU 训练单独运行，需用任务原有的分数汇总程序 |
 | [ResearchClawBench](https://github.com/InternScience/ResearchClawBench) | `--suite researchclaw --workspace <WORKSPACE>`，由 TaskRunner 替换占位符 | 检查报告及相对路径引用的 PNG。学术质量分另需独立裁判 |
 | [AI4Sci-Bench](https://github.com/scaleapi/ai4sci-benchmark-public) | Harbor 导入 `harness.benchmarks.harbor:ResearchHarness`，传入绝对路径参数 `config_path` | `--suite ai4sci` 也可在公开工作区验证交付格式。运行验证器需要获准的评分数据 |
+
+## 在本机运行 AstaBench 的 DS-1000 验证集
+
+本地入口仅选择 AstaBench 验证 ID，使用其格式要求和 Inspect Evals 的评分器。公开的 [DS-1000](https://huggingface.co/datasets/xlangai/DS-1000) 原始 JSONL 同时含有测试程序和参考答案，必须留在评测端。不要把整个文件放入对话或共享代理工作区。
+
+用独立环境安装本仓库依赖、`inspect-ai==0.3.114` 以及上游所需依赖。将 `ASTA` 指向包含 `inspect_evals` 子模块的 [AstaBench](https://github.com/allenai/asta-bench/tree/5c844b7451e3a98cd0df71ea626bb217803d2bed) 检出目录，将 `RECORDS` 指向原始 JSONL。预先准备镜像，确保对话目录与输出目录均仅授权给本机评测人员。
+
+```bash
+export PYTHONPATH="$PWD:$ASTA/inspect_evals/src${PYTHONPATH:+:$PYTHONPATH}"
+export HARNESS_DS1000_IMAGE=rh-ds1000:py310
+docker build -t "$HARNESS_DS1000_IMAGE" "$ASTA/inspect_evals/src/inspect_evals/ds1000"
+python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
+  --out "$PRIVATE_DIR/first" --parallel 4
+python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
+  --out "$PRIVATE_DIR/revised" --replay "$PRIVATE_DIR/first/answers.json" --retry-errors
+```
+
+每题在新的断网 Docker 容器中执行，禁用运行时拉取镜像。通过 `--start` 与 `--stop` 可选择按原始文件顺序排列的验证样本，起点从 0 开始，终点不包含在内。每次运行须指定新目录。`answers.json`、Inspect 日志和原始数据均应保密。`scores.json` 包含每题对错、复用标志、答案集合摘要及汇总数值。
+
+`--replay` 按 ID 和提示词摘要匹配已有答案，并对所选样本重新执行评分。新增的题目仍会请求对话回答。加上 `--retry-errors` 后，运行器先检查相邻 `scores.json` 的来源和答案摘要，再把失败题目的上次回答交给对话修订。请分开报告首轮、复用、修订和独立任务成绩。重复修订的验证集成绩无法用于推断官方全套得分。
 
 ## 按开发集成绩修改算法
 

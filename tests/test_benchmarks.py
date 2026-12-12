@@ -86,6 +86,21 @@ def test_finish_requires_successful_execution_and_outputs():
     assert "Missing: output" in prompt and "exception" in prompt
 
 
+def test_verification_requires_another_successful_execution_within_budget():
+    code = "```python\nprint('saved')\n```"
+    replies = [code, "FINISH", "FINISH", code, "FINISH", code, "FINISH\nmeasured"]
+    client = SimpleNamespace(model="unit", max_tokens=64, create=Mock(side_effect=replies))
+    run = AsyncMock(side_effect=[(True, "ok"), (False, "bad residual"), (True, "valid")])
+    check = AsyncMock(return_value="")
+    result = asyncio.run(workspace.solve(client, "task", run, check, steps=7, seconds=5, verify=True))
+    assert result == "FINISH\nmeasured"
+    assert check.await_count == 2 and run.await_count == 3
+    prompt = client.create.call_args.kwargs["messages"][0]["content"]
+    assert workspace.VERIFICATION in prompt and "bad residual" in prompt
+    with pytest.raises(ValueError, match="at least four"):
+        asyncio.run(workspace.solve(client, "task", run, check, steps=3, seconds=5, verify=True))
+
+
 def test_budget_and_malformed_response():
     client = SimpleNamespace(model="test", max_tokens=9, create=Mock(return_value="```python\npass"))
     run, check = AsyncMock(), AsyncMock()

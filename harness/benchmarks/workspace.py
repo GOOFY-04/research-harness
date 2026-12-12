@@ -28,6 +28,14 @@ Each turn return a single fenced python block to execute in a fresh process in /
 Files persist between turns. Save the requested deliverables, validate them, then return
 FINISH on its own line followed by a short factual summary. Python print output is bounded."""
 
+VERIFICATION = """Before finalizing, run a separate Python check against the saved artifacts.
+Reload the files and verify the task's explicit thresholds, shapes, units and ordering.
+Where applicable, recompute errors from the original inputs by an independent method.
+Check difficult cases separately, including ill-conditioned and failed cases. A small
+update alone does not establish convergence. Use assertions for required invariants and
+print the measurements. If a check fails, repair the result and rerun the check.
+Report remaining uncertainty. Do not use any grader, private data or reference solution."""
+
 
 def contract(suite, workspace):
     for protected in ("reference", "target_study", "framework_task_info.json"):
@@ -126,13 +134,18 @@ async def run_python(workspace, code, timeout):
         return process.returncode == 0, f"Python exit {process.returncode}, last {len(output)} characters:\n{output}"
 
 
-async def solve(client, instruction, execute, check, *, seconds, steps, required=()):
+async def solve(client, instruction, execute, check, *, seconds, steps, required=(), verify=False):
     if not math.isfinite(seconds) or seconds <= 0 or steps <= 0:
         raise ValueError("Time and step budgets must be positive")
+    if verify and steps < 4:
+        raise ValueError("Verification needs at least four turns")
     deadline = monotonic() + seconds
     client.deadline = deadline
     history = []
     last_execution_ok = False
+    verifying = False
+    if verify:
+        instruction += "\nReserve two turns for a separate validation after your first FINISH."
     if required:
         instruction += "\nRequired files: " + json.dumps(required)
     for step in range(1, steps + 1):
@@ -140,7 +153,8 @@ async def solve(client, instruction, execute, check, *, seconds, steps, required
         if remaining <= 0:
             break
         progress = f"Turn {step}/{steps}, {remaining:.0f}s left."
-        prompt = instruction + "\n" + "\n".join(history)[-48000:] + "\n" + progress
+        phase = VERIFICATION if verifying else ""
+        prompt = instruction + "\n" + "\n".join(history)[-48000:] + "\n" + phase + "\n" + progress
         response = await asyncio.to_thread(
             client.create, model=client.model, max_tokens=client.max_tokens, system=POLICY,
             messages=[{"role": "user", "content": prompt}],
@@ -151,7 +165,11 @@ async def solve(client, instruction, execute, check, *, seconds, steps, required
         if response.strip().partition("\n")[0].strip() == "FINISH":
             feedback = (await check() if last_execution_ok else
                         "Run a successful Python check on your deliverables before finishing.")
-            if not feedback:
+            if not feedback and verify and not verifying:
+                verifying = True
+                last_execution_ok = False
+                feedback = "Deliverables found. Run the verification now, then send FINISH again."
+            elif not feedback:
                 if monotonic() >= deadline:
                     break
                 return response.strip()
@@ -174,6 +192,8 @@ def add_parser(commands):
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--seconds", type=float, default=7200)
     parser.add_argument("--steps", type=int, default=50)
+    parser.add_argument("--verify", action="store_true",
+                        help="Require a successful check run after the first complete submission")
     parser.add_argument("--development", nargs=2, type=Path, metavar=("REPORT", "INSTANCES"),
                         help="Revise a matching ASI seed31415 candidate using public local scores")
 
@@ -201,5 +221,5 @@ def execute(args, config):
     print(json.dumps({"agent": "GOOFY-04/research-harness", "model": client.model,
                       "suite": args.suite}), flush=True)
     print(asyncio.run(solve(client, instruction, run, check, seconds=args.seconds,
-                            steps=args.steps, required=required)))
+                            steps=args.steps, required=required, verify=args.verify)))
     return 0
