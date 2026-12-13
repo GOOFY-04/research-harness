@@ -143,6 +143,15 @@ python -m harness.benchmarks.asi_direct \
   --prompt-level b4 --output-dir "$NEW_RUN" --timeout 600
 ```
 
+如果 Docker 容器无法连接包索引，可以预先下载与基础镜像 Python 版本和架构匹配的 wheel，放在同一目录。先加载上游基础镜像，再离线构建指定任务的依赖层。命令检查镜像内安装的版本，并输出镜像和 wheel 的 SHA-256。
+
+```bash
+python -m harness.benchmarks.asi_offline \
+  --tasks-dir "$ASI_REPO/tasks" --wheelhouse "$WHEELS" \
+  --task electrical_engineering.lossy_tline_skin \
+  --task physics.lid_driven_cavity_flow
+```
+
 每个 `--task` 选择一个实例和一个提示层级。请使用全新目录。命令启动仅监听 127.0.0.1 的临时端口，将一次性凭证作为环境变量传给本地子进程。只接受限定次数的纯文本请求。上游元数据中的 `openai/` 前缀指定传输协议。模型名 `current-conversation` 是本地标签，无法核实供应商模型身份或用量。上游记录的零 token 或零费用表示缺少计量数据。容器内的代码无外部网络出口。结束时程序检查每题的执行状态、单次非空回答、Docker 镜像摘要和网络隔离记录。
 
 该命令只生成结果，未提供联网提交功能。公开 `seed31415` 使用前述本地评分器。对 `seed42`，可以另外运行下列上游命令生成本地待审文件。包内含求解器代码及运行元数据，需妥善保管。成功打包只能确认通过本地格式检查。正式参评资格、账户认证和私有评分见 [上游提交说明](https://asibench.apexin.ai/docs/submission/)。
