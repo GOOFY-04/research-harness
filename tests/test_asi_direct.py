@@ -186,8 +186,8 @@ def test_verify_run_rejects_missing_evidence(tmp_path, field, change):
         asi_direct.verify_run(tmp_path, task, "b4")
 
 
-@pytest.mark.parametrize("figures", [False, True])
-def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, monkeypatch, figures):
+@pytest.mark.parametrize("mode", [None, "figures", "artifacts"])
+def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, monkeypatch, mode):
     task = "math.unit"
     output = tmp_path / "out"
     source = tmp_path / "public"
@@ -196,11 +196,11 @@ def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, m
     monkeypatch.setenv("OPENAI_API_KEY", "not-for-local-use")
     monkeypatch.setattr(sys, "argv", ["asi_direct", "--task", task, "--prompt-level", "b4",
                                       "--instances-dir", str(source), "--tasks-dir", str(source),
-                                      "--output-dir", str(output)] + (["--collect-figures"] if figures else []))
+                                      "--output-dir", str(output)] + ([f"--collect-{mode}"] if mode else []))
     monkeypatch.setattr(asi_direct, "ask", lambda *a: "print(1)")
 
     def runner(cmd, *, env):
-        module = "harness.benchmarks.asi_figures" if figures else "ai4sci_bench.cli"
+        module = f"harness.benchmarks.asi_{mode}" if mode else "ai4sci_bench.cli"
         assert cmd[1:4] == ["-m", module, "run"]
         assert cmd[cmd.index("--sandbox") + 1] == "os"
         assert "submit" not in cmd and "--agent-cmd" not in cmd
@@ -210,10 +210,11 @@ def test_local_asi_command_uses_upstream_sandbox_and_does_not_submit(tmp_path, m
         assert cfg["network_policy"] == "model-only"
         assert request(cfg["api_base"], env["OPENAI_API_KEY"])[0] == 200
         path, row = result(output, task)
-        assert cfg.get("collect_declared_figures", False) is figures
-        if figures:
-            row["agent_name"] = "FigureAdapter"
-            row["provenance"]["agent"]["config"]["collect_declared_figures"] = True
+        assert cfg.get("collect_declared_figures", False) is (mode == "figures")
+        assert cfg.get("collect_declared_artifacts", False) is (mode == "artifacts")
+        if mode:
+            row["agent_name"] = f"{mode[:-1].title()}Adapter"
+            row["provenance"]["agent"]["config"][f"collect_declared_{mode}"] = True
             path.write_text(json.dumps(row))
         return SimpleNamespace(returncode=0)
 
@@ -245,6 +246,25 @@ def test_figure_collection_rejects_linked_files(tmp_path):
     (tmp_path / "plot.png").hardlink_to(original)
     with pytest.raises(ValueError, match="Linked"):
         include_figures(tmp_path, [{"type": "figure", "name": "plot.png"}], [])
+
+
+def test_artifact_collection_includes_declared_reports(tmp_path):
+    from harness.benchmarks.asi_artifacts import ARTIFACTS, include_declared_outputs
+    from harness.benchmarks.asi_figures import include_figures
+
+    (tmp_path / "results").mkdir()
+    for path in ("results/report.md", "results/conclusion.txt", "draft.md"):
+        (tmp_path / path).write_text("A result")
+    files = [{"type": "markdown", "name": "results/report.md"},
+             {"type": "text", "name": "results/conclusion.txt"},
+             {"type": "code", "name": "analysis.py"}]
+    assert not include_figures(tmp_path, files, [])
+    assert include_declared_outputs(tmp_path, files, ["stats.csv"], ARTIFACTS) == [
+        "stats.csv", "results/report.md", "results/conclusion.txt"
+    ]
+    files.append({"type": "text", "name": "../other.txt"})
+    with pytest.raises(ValueError, match="Unsafe"):
+        include_declared_outputs(tmp_path, files, [], ARTIFACTS)
 
 
 def test_transfer_rejects_unmatched_figure_extension(tmp_path):

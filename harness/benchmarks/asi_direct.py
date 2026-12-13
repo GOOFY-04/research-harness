@@ -182,11 +182,17 @@ def verify_run(output, task, level):
             or network.get("effective") != "model-only" or network.get("enforced") is not True
             or network.get("allowed_routes") != []):
         raise ValueError("Expected a verified Docker run without external tool access")
-    figures = agent["config"].get("collect_declared_figures", False)
-    if type(figures) is not bool or figures != (result.get("agent_name") == "FigureAdapter"):
-        raise ValueError("Mismatched ASI figure collection metadata")
+    adapter = result.get("agent_name")
+    modes = {}
+    for option, name in (("collect_declared_figures", "FigureAdapter"),
+                         ("collect_declared_artifacts", "ArtifactAdapter")):
+        enabled = agent["config"].get(option, False)
+        if type(enabled) is not bool or enabled != (adapter == name):
+            raise ValueError("Mismatched ASI artifact collection metadata")
+        if enabled:
+            modes[option] = True
     return {"instance_id": instance, "prompt_level": level, "model": MODEL,
-            **({"collect_declared_figures": True} if figures else {}),
+            **modes,
             "sandbox": "os", "image_identity": identity, "official": False,
             "provider_usage": None}
 
@@ -198,8 +204,11 @@ def main():
     parser.add_argument("--task", required=True, action="append", help="One domain.task (repeatable)")
     parser.add_argument("--prompt-level", choices=("b1", "b2", "b3", "b4"), required=True)
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--collect-figures", action="store_true",
-                        help="Local ASI adapter extension to include task-declared figures")
+    collection = parser.add_mutually_exclusive_group()
+    collection.add_argument("--collect-figures", action="store_true",
+                            help="Include task-declared figures in local results")
+    collection.add_argument("--collect-artifacts", action="store_true",
+                            help="Include task-declared figures, Markdown and text in local results")
     parser.add_argument("--rootless-pidfile", type=Path,
                         help="Local Linux rootless dockerd PID file for private scratch ACLs")
     args = parser.parse_args()
@@ -220,7 +229,10 @@ def main():
         config = {"model": MODEL, "api_protocol": "openai", "api_base": url,
                   "network_policy": "model-only"}
         module = "ai4sci_bench.cli"
-        if args.collect_figures:
+        if args.collect_artifacts:
+            module = "harness.benchmarks.asi_artifacts"
+            config["collect_declared_artifacts"] = True
+        elif args.collect_figures:
             module = "harness.benchmarks.asi_figures"
             config["collect_declared_figures"] = True
         # Use a throwaway local credential only in the child environment.
@@ -240,8 +252,9 @@ def main():
             raise RuntimeError("Runner finished without all expected local responses")
     for task in args.task:
         verified = verify_run(output, task, args.prompt_level)
-        if args.collect_figures != verified.get("collect_declared_figures", False):
-            raise ValueError("Runner did not use the requested figure collection mode")
+        if (args.collect_figures != verified.get("collect_declared_figures", False)
+                or args.collect_artifacts != verified.get("collect_declared_artifacts", False)):
+            raise ValueError("Runner did not use the requested artifact collection mode")
         print(json.dumps(verified))
     return 0
 

@@ -88,10 +88,13 @@ def audit_transfer(public, candidate, *, report_incomplete=False):
             raise ValueError("Different Docker images")
         if a.get("collect_declared_figures") != b.get("collect_declared_figures"):
             raise ValueError("Different figure collection modes")
+        if a.get("collect_declared_artifacts") != b.get("collect_declared_artifacts"):
+            raise ValueError("Different artifact collection modes")
         if before.keys() != after.keys() or name != other or before[name] != after[other]:
             raise ValueError("Different program or output contract")
         pairs.append({"task_id": task, "prompt_level": level, "image_identity": a["image_identity"],
                       **({"collect_declared_figures": True} if a.get("collect_declared_figures") else {}),
+                      **({"collect_declared_artifacts": True} if a.get("collect_declared_artifacts") else {}),
                       "program": name, "program_sha256": before[name][1], "file_count": len(after),
                       "public_score": None if task in incomplete else row["final_score"],
                       "public_max": None if task in incomplete else row["max_score"]})
