@@ -1,0 +1,122 @@
+"""Check ResearchGym Hopper development logs before comparing replay strategies."""
+
+import argparse
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+from statistics import fmean, stdev
+
+
+BUDGET = 100_000
+NUM_SEEDS = 3
+PROTOCOL = (
+    "environment", "category", "scope", "budget", "mujoco", "torch", "numpy", "training_device",
+    "critic_width", "updates_per_step", "model_sha256", "engine_sha256", "simulator_c_sha256", "sources",
+)
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _mean(episode, recorded):
+    seeds, returns = episode["eval_seeds"], episode["returns"]
+    if (
+        not seeds or any(type(seed) is not int or seed < 0 for seed in seeds)
+        or len(set(seeds)) != len(seeds)
+        or len(seeds) != len(returns)
+        or any(type(value) not in (float, int) or not math.isfinite(value) for value in returns)
+    ):
+        raise ValueError("Invalid evaluation episodes")
+    value = fmean(returns)
+    if type(recorded) not in (float, int) or not math.isclose(value, recorded, rel_tol=0., abs_tol=1e-7):
+        raise ValueError("Recorded return disagrees with individual episodes")
+    return tuple(seeds), value
+
+
+def _read_log(path):
+    raw = path.read_bytes()
+    log = json.loads(raw)
+    if (
+        log["environment"] != "Hopper-v2" or log["category"] != "gym"
+        or log["scope"] != "native-physics-public-local" or log["mujoco"] != 210
+        or log["budget"] != BUDGET or type(log["seed"]) is not int or log["seed"] < 0
+    ):
+        raise ValueError("Expected a full local Hopper-v2 run with MuJoCo 2.1.0")
+    protocol = {field: log[field] for field in PROTOCOL}
+    digests = [protocol[field] for field in ("model_sha256", "engine_sha256", "simulator_c_sha256")]
+    sources = protocol["sources"]
+    if not isinstance(sources, dict) or not sources or any(
+        not isinstance(value, str) or not SHA256.fullmatch(value) for value in [*digests, *sources.values()]
+    ):
+        raise ValueError("Missing simulator or training source hashes")
+
+    checkpoints = []
+    previous = 0
+    for stage in log["rounds"]:
+        step = stage["step"]
+        if type(step) is not int or not previous < step <= BUDGET:
+            raise ValueError("Invalid checkpoint step or order")
+        seeds, _ = _mean(stage, stage["mean"])
+        checkpoints.append((step, seeds))
+        previous = step
+    if previous != BUDGET:
+        raise ValueError("Missing final full-budget checkpoint")
+
+    final_seeds, average = _mean(log["completion"], log["metrics"]["average_return"])
+    if log["seed"] in final_seeds or any(set(final_seeds).intersection(seeds) for _, seeds in checkpoints):
+        raise ValueError("Final evaluation seeds must be independent of training and checkpoints")
+    design = {"protocol": protocol, "checkpoints": checkpoints, "final_seeds": final_seeds}
+    run = {"seed": log["seed"], "average_return": average, "log_sha256": hashlib.sha256(raw).hexdigest()}
+    return log["mode"], design, run
+
+
+def audit(logs):
+    """Recalculate full-budget scores across the prescribed three training seeds."""
+    records = [_read_log(path) for path in logs]
+    if len(records) != NUM_SEEDS or len({row["seed"] for _, _, row in records}) != NUM_SEEDS:
+        raise ValueError("Expected one complete run for each of three distinct training seeds")
+    mode, design, _ = records[0]
+    if any(other != mode or spec != design for other, spec, _ in records):
+        raise ValueError("Inconsistent replay mode, evaluation seeds or experiment protocol")
+    runs = sorted((row for _, _, row in records), key=lambda row: row["seed"])
+    final_seeds = set(design["final_seeds"])
+    if final_seeds.intersection(row["seed"] for row in runs):
+        raise ValueError("Final evaluation reuses a training seed")
+    scores = [run["average_return"] for run in runs]
+    return {
+        "mode": mode, "official": False, "design": design, "runs": runs,
+        "mean": fmean(scores), "sample_std": stdev(scores),
+    }
+
+
+def compare(baseline, candidate):
+    """Pair complete runs with matching seed, budget, simulator, learner and evaluation settings."""
+    old, new = audit(baseline), audit(candidate)
+    if old["mode"] == new["mode"] or old["design"] != new["design"]:
+        raise ValueError("Expected different replay modes under the same experimental design")
+    pairs = []
+    for a, b in zip(old["runs"], new["runs"]):
+        if a["seed"] != b["seed"]:
+            raise ValueError("Training seeds do not pair")
+        pairs.append({
+            "seed": a["seed"], "baseline": a["average_return"], "candidate": b["average_return"],
+            "delta": b["average_return"] - a["average_return"],
+        })
+    return {
+        "baseline": old, "candidate": new, "pairs": pairs,
+        "mean_delta": fmean(row["delta"] for row in pairs),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="Directory of complete seed logs")
+    parser.add_argument("candidate", type=Path, nargs="?", help="Directory for a paired candidate")
+    args = parser.parse_args()
+    baseline = sorted(args.baseline.glob("*.json"))
+    result = audit(baseline) if args.candidate is None else compare(baseline, sorted(args.candidate.glob("*.json")))
+    print(json.dumps(result, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

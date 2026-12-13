@@ -36,7 +36,7 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 | 评测 | 代理接口 | 本地验证范围 |
 | --- | --- | --- |
 | [ASI-Bench](https://github.com/apexin-ai/ASI-Bench) | `--suite asi`，读取 `prompt.md` 和 `task_info.json` | 公开 seed31415 的上游本地评分器。部分题目另需 Docker |
-| [AstaBench](https://github.com/allenai/asta-bench) | 导入 `harness.benchmarks.asta`，在 Inspect 中使用 `research_harness()` 和 `conversation/current-conversation` | DS-1000 公开验证样本。只转发可见文本与工具调用，未实现图片传递 |
+| [AstaBench](https://github.com/allenai/asta-bench) | 导入 `harness.benchmarks.asta`，在 Inspect 中使用 `research_harness()` 和 `conversation/current-conversation` | DS-1000 与 CORE-Bench 公开样本，转发可见文本、工具调用和内联 PNG/JPEG |
 | [ResearchGym](https://github.com/Anikethh/ResearchGym) | `--suite researchgym`，读取 `task_description.md` | 在准备好的工作区写代码和检查日志。GPU 训练单独运行，需用任务原有的分数汇总程序 |
 | [ResearchClawBench](https://github.com/InternScience/ResearchClawBench) | `--suite researchclaw --workspace <WORKSPACE>`，由 TaskRunner 替换占位符 | 检查报告及相对路径引用的 PNG。学术质量分另需独立裁判 |
 | [AI4Sci-Bench](https://github.com/scaleapi/ai4sci-benchmark-public) | Harbor 导入 `harness.benchmarks.harbor:ResearchHarness`，传入绝对路径参数 `config_path` | `--suite ai4sci` 也可在公开工作区验证交付格式。运行验证器需要获准的评分数据 |
@@ -76,6 +76,8 @@ python -m harness.benchmarks.ds1000 --asta "$ASTA" --records "$RECORDS" \
 这两个选项均需 `--replay`，不能与切片或 `--retry-errors` 同用。每份答案必须有配对的本地验证报告，且题目 ID、提示摘要和答案摘要一致。若基线没有错题，`--failed-only` 会在启动容器前退出。若修订文件中含有此前已经通过的题，或基线未覆盖完整验证集，`--apply-fixes` 会拒绝合并。运行报告的 `scope` 区分单独修订、全量复核及切片，`validation_count` 记录完整集合的大小，`count` 只统计本次实际执行的样本。
 
 ## 复核 AstaBench 的 CORE-Bench Hard 公开实验
+
+Inspect 消息中的内联 PNG/JPEG 会随对话请求生成临时文件。`read` 输出里的 `messages[].images[].path` 相对于对话队列目录，附带 SHA-256 和文件大小。读取图片后按原流程回复，请求完成或到期时中继会清理附件。单图上限为 4 MiB，每个请求最多 8 个附件和 8 MiB，优先传递最近消息中的图片。超出限额或只有外部地址的图片计入 `omitted_images`。
 
 [AstaBench 的适配器](https://github.com/allenai/asta-bench/blob/main/astabench/evals/inspect_eval_wrappers/core_bench.py) 用 [CORE-Bench 的训练集](https://huggingface.co/datasets/siegelz/core-bench/tree/main) 做验证。这里固定未加密的 `core_train.json`，共 45 个公开任务。在 Inspect 环境中提供实际参与的任务 ID 和完整日志，每个任务恰好出现一次。
 
@@ -334,3 +336,13 @@ python -m harness.benchmarks.continual --suite \
 ```
 
 `splits` 列出每个划分两种方法的均值及变化。`dataset_macro_delta` 先在 ImageNet-R 内平均 5、10、20 阶段的三个变化值，再与其余三个数据集等权平均，仅供开发比较。`regressed_pairs` 统计两项指标中任一项下滑的配对数量，总计 18 对。不同版本的数据划分、去重实验和原始测试集的结果应分别报告。
+
+## 复核 ResearchGym Hopper 回放实验
+
+把各训练种子的 JSON 日志放进相应方法的目录。每侧要求三个独立训练种子、原版 Hopper-v2 模型、MuJoCo 2.1.0 和每种子 100,000 次环境交互。日志记录模拟器和源代码摘要、各检查点的逐回合回报，以及只在训练完成后使用的一组独立评估种子和逐回合回报。
+
+```bash
+python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced
+```
+
+省略第二个目录时复核单个方法。比较两种回放策略时，模拟器、学习器、预算、三个训练种子和每组评估种子须匹配。输出给出按种子重算的最终均值和配对差。该命令复核日志里记录的实验设计与逐回合数值，ResearchGym 的原生汇总仍由任务目录的 `grading/grade.py` 生成。

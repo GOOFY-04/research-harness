@@ -2,7 +2,7 @@
 import asyncio
 import json
 
-from inspect_ai.model import ModelAPI, ModelOutput, modelapi
+from inspect_ai.model import ContentImage, ModelAPI, ModelOutput, modelapi
 from inspect_ai.solver import chain, generate, solver, system_message
 
 from harness.core.llm import LLMClient
@@ -18,6 +18,10 @@ class ConversationModel(ModelAPI):
         messages = []
         for message in input:
             item = {"role": message.role, "content": message.text}
+            if isinstance(message.content, list):
+                images = [part.image for part in message.content if isinstance(part, ContentImage)]
+                if images:
+                    item["inline_images"] = images
             if message.role == "assistant" and message.tool_calls:
                 item["tool_calls"] = [{"function": c.function, "arguments": c.arguments}
                                       for c in message.tool_calls]

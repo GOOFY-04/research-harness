@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import time
@@ -52,6 +53,38 @@ def check_round_trip(relay, invalid):
 @pytest.mark.parametrize("invalid", [False, True])
 def test_relay_round_trip_and_cleanup(relay, invalid):
     check_round_trip(relay, invalid)
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_relay_attaches_inline_images_for_the_lifetime_of_a_request(relay, answer):
+    encoded = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ow2QAAAAASUVORK5CYII="
+    )
+    inline = "data:image/png;base64," + encoded
+    messages = [
+        {"role": "user", "content": "Figure A", "inline_images": [inline, "/private/image.png"]},
+        {"role": "tool", "content": "Figure B", "inline_images": [inline, "data:image/png;base64,bad!"]},
+    ]
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(conversation.ask, "test", {"messages": messages}, 5 if answer else 0.7)
+        request = wait_for_request(relay)
+        raw = conversation.read_message(request)
+        assert encoded not in raw and "/private/" not in raw
+        a, b = json.loads(raw)["messages"]
+        assert a["omitted_images"] == b["omitted_images"] == 1
+        assert a["images"] == b["images"]
+        attachment, = a["images"]
+        image = relay / attachment["path"]
+        data = base64.b64decode(encoded)
+        assert image.read_bytes() == data and attachment["sha256"] == hashlib.sha256(data).hexdigest()
+        if answer:
+            conversation.reply(request, "checked")
+            assert pending.result() == "checked"
+        else:
+            with pytest.raises(TimeoutError):
+                pending.result()
+    assert "inline_images" in messages[0]
+    assert not image.parent.exists() and not request.exists()
 
 
 def test_relay_rejects_stale_duplicate_and_external_requests(relay):

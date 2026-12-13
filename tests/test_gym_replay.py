@@ -1,0 +1,70 @@
+import json
+
+import pytest
+
+from harness.benchmarks import gym_replay
+
+
+def suite(folder, mode):
+    folder.mkdir()
+    paths = []
+    for seed in (9, 11, 18):
+        log = {
+            "environment": "Hopper-v2", "category": "gym", "scope": "native-physics-public-local",
+            "budget": 100_000, "mujoco": 210, "torch": "2.7.0", "numpy": "1.26.4",
+            "training_device": "cuda", "critic_width": 512, "updates_per_step": 1,
+            "model_sha256": "1" * 64, "engine_sha256": "2" * 64, "simulator_c_sha256": "3" * 64,
+            "sources": {"learner": "4" * 64}, "mode": mode, "seed": seed,
+            "rounds": [{"step": 100_000, "mean": 4, "eval_seeds": [8, 16], "returns": [3, 5]}],
+            "completion": {"eval_seeds": [20, 30], "returns": [2, 2 * seed]},
+            "metrics": {"average_return": seed + 1},
+        }
+        path = folder / f"{seed}.json"
+        path.write_text(json.dumps(log), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+def rewrite(path, fn):
+    log = json.loads(path.read_text(encoding="utf-8"))
+    fn(log)
+    path.write_text(json.dumps(log), encoding="utf-8")
+
+
+def test_complete_replay_logs_pair_at_same_seed(tmp_path):
+    a = suite(tmp_path / "uniform", "uniform")
+    b = suite(tmp_path / "balanced", "balanced")
+    def improve(log):
+        log["completion"]["returns"][0] += 2
+        log["metrics"]["average_return"] += 1
+
+    for p in b:
+        rewrite(p, improve)
+    result = gym_replay.compare(a, b[::-1])
+    assert result["mean_delta"] == 1
+    assert [row["seed"] for row in result["pairs"]] == [9, 11, 18]
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    (lambda log: log["rounds"][0].update(step=99_999), "full-budget"),
+    (lambda log: log["rounds"][0].update(mean=9), "disagrees"),
+    (lambda log: log["completion"].update(eval_seeds=[8, 30]), "independent"),
+    (lambda log: log["metrics"].update(average_return=9999), "disagrees"),
+])
+def test_replay_rejects_incomplete_or_inconsistent_trials(tmp_path, change, error):
+    paths = suite(tmp_path / "uniform", "uniform")
+    rewrite(paths[1], change)
+    with pytest.raises(ValueError, match=error):
+        gym_replay.audit(paths)
+
+
+def test_replay_rejects_different_learner_or_seed_cohort(tmp_path):
+    a = suite(tmp_path / "uniform", "uniform")
+    b = suite(tmp_path / "balanced", "balanced")
+    rewrite(b[0], lambda log: log.update(seed=7))
+    with pytest.raises(ValueError, match="Training seeds"):
+        gym_replay.compare(a, b)
+    for p in b:
+        rewrite(p, lambda log: log.update(critic_width=1024))
+    with pytest.raises(ValueError, match="same experimental design"):
+        gym_replay.compare(a, b)
