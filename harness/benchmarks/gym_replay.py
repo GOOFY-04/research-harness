@@ -12,6 +12,9 @@ from statistics import fmean, stdev
 BUDGET = 100_000
 NUM_SEEDS = 3
 NATIVE_ENVIRONMENTS = ("Hopper-v2", "Walker2d-v2", "HalfCheetah-v2")
+NATIVE_EXPERIMENTS = {("gym", name): (210, NUM_SEEDS) for name in NATIVE_ENVIRONMENTS}
+NATIVE_EXPERIMENTS[("dmc_state", "cheetah-run-v0")] = (221, 5)
+DMC_CONTROL = {"action_repeat": 1, "control_timestep": .01, "episode_limit": 1000}
 PROTOCOL = (
     "environment", "category", "scope", "budget", "mujoco", "torch", "numpy", "training_device",
     "critic_width", "updates_per_step", "model_sha256", "engine_sha256", "simulator_c_sha256", "sources",
@@ -58,14 +61,18 @@ def select_development_checkpoint(rounds):
 def _read_log(path):
     raw = path.read_bytes()
     log = json.loads(raw)
+    expected = NATIVE_EXPERIMENTS.get((log["category"], log["environment"]))
     if (
-        log["environment"] not in NATIVE_ENVIRONMENTS or log["category"] != "gym"
-        or log["scope"] != "native-physics-public-local" or log["mujoco"] != 210
+        expected is None or log["scope"] != "native-physics-public-local" or log["mujoco"] != expected[0]
         or log["budget"] != BUDGET or type(log["seed"]) is not int or log["seed"] < 0
     ):
-        environments = ", ".join(NATIVE_ENVIRONMENTS)
-        raise ValueError(f"Expected a full local run with MuJoCo 2.1.0 on one of {environments}")
+        raise ValueError("Expected a full local run under a supported native MuJoCo experiment protocol")
     protocol = {field: log[field] for field in PROTOCOL}
+    if protocol["category"] == "dmc_state":
+        controls = {k: log.get(k) for k in DMC_CONTROL}
+        if any(type(controls[k]) is not type(v) or controls[k] != v for k, v in DMC_CONTROL.items()):
+            raise ValueError("Cheetah-Run requires one action per 0.01-second step and a 1,000-step episode")
+        protocol.update(controls)
     digests = [protocol[field] for field in ("model_sha256", "engine_sha256", "simulator_c_sha256")]
     sources = protocol["sources"]
     if not isinstance(sources, dict) or not sources or any(
@@ -94,11 +101,15 @@ def _read_log(path):
 
 
 def audit(logs):
-    """Recalculate full-budget scores across the prescribed three training seeds."""
+    """Recalculate full-budget scores across the environment's training seeds."""
     records = [_read_log(path) for path in logs]
-    if len(records) != NUM_SEEDS or len({row["seed"] for _, _, row in records}) != NUM_SEEDS:
-        raise ValueError("Expected one complete run for each of three distinct training seeds")
+    if not records:
+        raise ValueError("Expected complete native MuJoCo seed logs")
     mode, design, _ = records[0]
+    protocol = design["protocol"]
+    _, count = NATIVE_EXPERIMENTS[(protocol["category"], protocol["environment"])]
+    if len(records) != count or len({row["seed"] for _, _, row in records}) != count:
+        raise ValueError(f"Expected one complete run for each of {count} distinct training seeds")
     if any(other != mode or spec != design for other, spec, _ in records):
         raise ValueError("Inconsistent replay mode, evaluation seeds or experiment protocol")
     runs = sorted((row for _, _, row in records), key=lambda row: row["seed"])

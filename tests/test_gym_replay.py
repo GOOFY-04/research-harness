@@ -6,10 +6,10 @@ import pytest
 from harness.benchmarks import gym_replay
 
 
-def suite(folder, mode):
+def suite(folder, mode, seeds=(9, 11, 18)):
     folder.mkdir()
     paths = []
-    for seed in (9, 11, 18):
+    for seed in seeds:
         log = {
             "environment": "Hopper-v2", "category": "gym", "scope": "native-physics-public-local",
             "budget": 100_000, "mujoco": 210, "torch": "2.7.0", "numpy": "1.26.4",
@@ -163,3 +163,22 @@ def test_native_gym_cohorts_can_pair_without_mixing_environments(tmp_path, envir
         rewrite(path, lambda log: log.update(environment="Hopper-v2"))
     with pytest.raises(ValueError, match="same experimental design"):
         gym_replay.compare(a, b)
+
+
+def test_native_dmc_state_requires_five_seeds_and_a_single_step_per_action(tmp_path):
+    seeds = (4, 7, 9, 11, 18)
+    a = suite(tmp_path / "last", "uniform", seeds)
+    b = suite(tmp_path / "chosen", "chosen", seeds)
+    for path in a + b:
+        rewrite(path, lambda log: log.update(
+            environment="cheetah-run-v0", category="dmc_state", mujoco=221,
+            action_repeat=1, control_timestep=.01, episode_limit=1000,
+        ))
+    paired = gym_replay.compare(a, b)
+    assert [row["seed"] for row in paired["pairs"]] == list(seeds)
+    assert paired["candidate"]["design"]["protocol"]["mujoco"] == 221
+    with pytest.raises(ValueError, match="5 distinct training seeds"):
+        gym_replay.audit(a[:-1])
+    rewrite(b[0], lambda log: log.update(action_repeat=2))
+    with pytest.raises(ValueError, match="one action"):
+        gym_replay.audit(b)
