@@ -142,12 +142,67 @@ def compare(baseline, candidate, *, compare_widths=False):
     return result
 
 
+def compare_checkpoints(baseline, candidate):
+    """Pair final and selected checkpoints from a shared trajectory per seed."""
+    baseline, candidate = list(baseline), list(candidate)
+    result = compare(baseline, candidate)
+
+    def read_runs(paths):
+        docs = {}
+        for path in paths:
+            raw = path.read_bytes()
+            docs[hashlib.sha256(raw).hexdigest()] = (json.loads(raw), path)
+        return docs
+
+    originals, selected = read_runs(baseline), read_runs(candidate)
+    for old_run, new_run, row in zip(result["baseline"]["runs"], result["candidate"]["runs"], result["pairs"]):
+        original = originals.get(old_run["log_sha256"])
+        chosen_run = selected.get(new_run["log_sha256"])
+        if original is None or chosen_run is None:
+            raise ValueError("Checkpoint log changed during comparison")
+        old, old_path = original
+        new, new_path = chosen_run
+        if old.get("evaluation_policy_step") != BUDGET or old["rounds"] != new["rounds"]:
+            raise ValueError("Expected a shared training trajectory and the final policy as baseline")
+        proof = new.get("selection", {})
+        if not isinstance(proof, dict):
+            raise ValueError("Invalid checkpoint selection record")
+        selection = select_development_checkpoint(new["rounds"])
+        measures = ("step", "eval_seeds", "returns")
+        recorded = proof.get("development_rounds", [])
+        if not isinstance(recorded, list) or len(recorded) != len(new["rounds"]) or any(
+            not isinstance(c, dict) or any(c.get(key) != expected[key] for key in measures)
+            for c, expected in zip(recorded, new["rounds"])
+        ):
+            raise ValueError("Selection record disagrees with the development episodes")
+        chosen = selection["step"]
+        digest = proof.get("checkpoint_sha256")
+        reported_mean = proof.get("development_mean")
+        if (type(digest) is not str or not SHA256.fullmatch(digest) or digest != new.get("actor_sha256")
+                or proof.get("seed") != row["seed"] or proof.get("training_budget") != BUDGET
+                or chosen != new.get("evaluation_policy_step") or chosen != proof.get("step")
+                or proof.get("development_seeds") != selection["development_seeds"]
+                or type(reported_mean) not in (float, int)
+                or not math.isclose(reported_mean, selection["development_mean"], rel_tol=0, abs_tol=1e-7)):
+            raise ValueError("Selected policy does not match the best development checkpoint")
+        for log, path in ((old, old_path), (new, new_path)):
+            actor = path.with_suffix(".pt")
+            if not actor.is_file() or hashlib.sha256(actor.read_bytes()).hexdigest() != log.get("actor_sha256"):
+                raise ValueError(f"Missing checkpoint or incorrect weight digest for seed {row['seed']}")
+        row["selected_step"] = chosen
+        row["selected_development_mean"] = selection["development_mean"]
+    result["comparison"] = "last_vs_development_selected"
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="Complete seed-log directory or a single checkpoint log")
     parser.add_argument("candidate", type=Path, nargs="?", help="Directory for a paired candidate")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-widths", action="store_true", help="Vary only the critic width")
+    mode.add_argument("--compare-checkpoints", action="store_true",
+                      help="Pair a final policy and a development-selected policy from the same run")
     mode.add_argument("--select-checkpoint", action="store_true",
                       help="Select a checkpoint from development episodes in one JSON log")
     args = parser.parse_args()
@@ -158,11 +213,13 @@ def main():
         result = select_development_checkpoint(log["rounds"])
         print(json.dumps(result, indent=2, allow_nan=False))
         return
-    if args.compare_widths and args.candidate is None:
-        parser.error("--compare-widths requires a candidate directory")
+    if (args.compare_widths or args.compare_checkpoints) and args.candidate is None:
+        parser.error("Paired comparison requires a candidate directory")
     baseline = sorted(args.baseline.glob("*.json"))
     if args.candidate is None:
         result = audit(baseline)
+    elif args.compare_checkpoints:
+        result = compare_checkpoints(baseline, sorted(args.candidate.glob("*.json")))
     else:
         result = compare(baseline, sorted(args.candidate.glob("*.json")), compare_widths=args.compare_widths)
     print(json.dumps(result, indent=2, allow_nan=False))

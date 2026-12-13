@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import pytest
@@ -109,3 +110,42 @@ def test_checkpoint_selection_rejects_changes_to_development_cohort():
             {"step": 10000, "mean": 5, "eval_seeds": [1, 2], "returns": [4, 6]},
             {"step": 20000, "mean": 6, "eval_seeds": [1, 3], "returns": [5, 7]},
         ])
+
+
+def test_checkpoint_pair_recomputes_policy_choice_from_shared_rounds(tmp_path):
+    last = suite(tmp_path / "last", "uniform")
+    selected = suite(tmp_path / "selected", "uniform-selected")
+    early = {"step": 70_000, "mean": 6, "eval_seeds": [8, 16], "returns": [5, 7]}
+    weights = b"same state for test fixture"
+
+    def add_rounds(log):
+        log["rounds"].insert(0, early)
+        log["evaluation_policy_step"] = 100_000
+        log["actor_sha256"] = hashlib.sha256(weights).hexdigest()
+
+    def add_proof(log):
+        add_rounds(log)
+        log["evaluation_policy_step"] = 70_000
+        log["selection"] = {
+            "step": 70_000, "seed": log["seed"], "training_budget": 100_000,
+            "checkpoint_sha256": log["actor_sha256"], "development_rounds": log["rounds"],
+            "development_seeds": early["eval_seeds"], "development_mean": early["mean"],
+        }
+
+    for a, b in zip(last, selected):
+        rewrite(a, add_rounds)
+        rewrite(b, add_proof)
+        a.with_suffix(".pt").write_bytes(weights)
+        b.with_suffix(".pt").write_bytes(weights)
+    result = gym_replay.compare_checkpoints(last, selected)
+    assert result["comparison"] == "last_vs_development_selected"
+    assert all(r["selected_step"] == 70_000 and r["selected_development_mean"] == 6
+               for r in result["pairs"])
+    rewrite(selected[0], lambda log: log.update(evaluation_policy_step=100_000))
+    with pytest.raises(ValueError, match="best development checkpoint"):
+        gym_replay.compare_checkpoints(last, selected)
+
+    rewrite(selected[0], lambda log: log.update(evaluation_policy_step=70_000))
+    selected[0].with_suffix(".pt").write_bytes(b"modified weights")
+    with pytest.raises(ValueError, match="weight digest"):
+        gym_replay.compare_checkpoints(last, selected)

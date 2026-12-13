@@ -352,3 +352,7 @@ python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced
 在训练时保存各检查点的权重。最终评估之前，用开发回合均值选择要评估的检查点。各阶段必须使用同一组开发种子，平分时选择较早的检查点。
 
 `python -m harness.benchmarks.gym_replay --select-checkpoint logs/seed.json`
+
+用同一次训练同时保留末次权重和开发集选出的权重。冻结选择后，在同一组最终种子上评估两份权重。保存完整开发回合，并在所选策略的日志中记录开发检查点、策略步数和权重摘要。把同名的 `.pt` 权重文件和 JSON 日志放在同一目录。使用下列入口复核三个种子的配对成绩、检查点选择和权重摘要。
+
+`python -m harness.benchmarks.gym_replay --compare-checkpoints logs/last logs/selected`
