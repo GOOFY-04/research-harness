@@ -346,3 +346,5 @@ python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced
 ```
 
 省略第二个目录时复核单个方法。比较两种回放策略时，模拟器、学习器、预算、三个训练种子和每组评估种子须匹配。输出给出按种子重算的最终均值和配对差。该命令复核日志里记录的实验设计与逐回合数值，ResearchGym 的原生汇总仍由任务目录的 `grading/grade.py` 生成。
+
+比较两种 critic 宽度时，在两个日志目录后添加 `--compare-widths`。该模式要求回放策略和其余实验条件一致，输出同时记录两侧的宽度。

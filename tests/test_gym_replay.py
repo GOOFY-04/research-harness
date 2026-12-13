@@ -68,3 +68,19 @@ def test_replay_rejects_different_learner_or_seed_cohort(tmp_path):
         rewrite(p, lambda log: log.update(critic_width=1024))
     with pytest.raises(ValueError, match="same experimental design"):
         gym_replay.compare(a, b)
+
+
+def test_critic_width_is_an_explicit_single_factor(tmp_path):
+    a = suite(tmp_path / "baseline", "uniform")
+    b = suite(tmp_path / "candidate", "uniform")
+    for path in b:
+        rewrite(path, lambda log: log.update(critic_width=1024))
+    result = gym_replay.compare(a, b, compare_widths=True)
+    assert result["critic_widths"] == {"baseline": 512, "candidate": 1024}
+    assert result["mean_delta"] == 0
+    with pytest.raises(ValueError, match="same experimental design"):
+        gym_replay.compare(a, b)
+    for path in b:
+        rewrite(path, lambda log: log.update(updates_per_step=2))
+    with pytest.raises(ValueError, match="only in critic width"):
+        gym_replay.compare(a, b, compare_widths=True)

@@ -89,10 +89,20 @@ def audit(logs):
     }
 
 
-def compare(baseline, candidate):
-    """Pair complete runs with matching seed, budget, simulator, learner and evaluation settings."""
+def compare(baseline, candidate, *, compare_widths=False):
+    """Pair complete runs that change only the replay mode or critic width."""
     old, new = audit(baseline), audit(candidate)
-    if old["mode"] == new["mode"] or old["design"] != new["design"]:
+    if compare_widths:
+        old_design, new_design = old["design"], new["design"]
+        baseline_width = old_design["protocol"]["critic_width"]
+        candidate_width = new_design["protocol"]["critic_width"]
+        aligned = {**new_design, "protocol": dict(new_design["protocol"], critic_width=baseline_width)}
+        if (
+            old["mode"] != new["mode"] or old_design != aligned or baseline_width == candidate_width
+            or any(type(width) is not int or width <= 0 for width in (baseline_width, candidate_width))
+        ):
+            raise ValueError("Expected the same replay mode and a change only in critic width")
+    elif old["mode"] == new["mode"] or old["design"] != new["design"]:
         raise ValueError("Expected different replay modes under the same experimental design")
     pairs = []
     for a, b in zip(old["runs"], new["runs"]):
@@ -102,19 +112,28 @@ def compare(baseline, candidate):
             "seed": a["seed"], "baseline": a["average_return"], "candidate": b["average_return"],
             "delta": b["average_return"] - a["average_return"],
         })
-    return {
+    result = {
         "baseline": old, "candidate": new, "pairs": pairs,
         "mean_delta": fmean(row["delta"] for row in pairs),
     }
+    if compare_widths:
+        result["critic_widths"] = {"baseline": baseline_width, "candidate": candidate_width}
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="Directory of complete seed logs")
     parser.add_argument("candidate", type=Path, nargs="?", help="Directory for a paired candidate")
+    parser.add_argument("--compare-widths", action="store_true", help="Vary only the critic width")
     args = parser.parse_args()
+    if args.compare_widths and args.candidate is None:
+        parser.error("--compare-widths requires a candidate directory")
     baseline = sorted(args.baseline.glob("*.json"))
-    result = audit(baseline) if args.candidate is None else compare(baseline, sorted(args.candidate.glob("*.json")))
+    if args.candidate is None:
+        result = audit(baseline)
+    else:
+        result = compare(baseline, sorted(args.candidate.glob("*.json")), compare_widths=args.compare_widths)
     print(json.dumps(result, indent=2, allow_nan=False))
 
 
