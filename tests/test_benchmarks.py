@@ -165,6 +165,20 @@ def test_rejects_grader_directory(tmp_path, forbidden):
         workspace.contract("asi", tmp_path)
 
 
+def test_ai4sci_contract_waits_for_each_explicit_submission_file(tmp_path):
+    (tmp_path / "instruction.md").write_text("Submit a certificate")
+    outputs = ("submission/proof.json", "submission/methods.md")
+    _, required = workspace.contract("ai4sci", tmp_path, (*outputs, outputs[0]))
+    assert required == list(outputs)
+    (tmp_path / "submission").mkdir()
+    (tmp_path / outputs[0]).write_text("{}")
+    assert workspace.check_outputs(tmp_path, "ai4sci", required) == f"Missing or empty: {outputs[1]}"
+    (tmp_path / outputs[1]).write_text("Verified")
+    assert workspace.check_outputs(tmp_path, "ai4sci", required) == ""
+    with pytest.raises(ValueError):
+        workspace.contract("ai4sci", tmp_path, ("../outside.txt",))
+
+
 def test_file_contracts(tmp_path):
     assert workspace.check_outputs(tmp_path, "ai4sci", [])
     (tmp_path / "submission").mkdir()

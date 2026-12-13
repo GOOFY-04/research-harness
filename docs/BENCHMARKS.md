@@ -31,6 +31,8 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 
 ## 各评测的入口
 
+工作区有额外的交付要求时，可重复使用 `--require-output`。例如 `--suite ai4sci --require-output submission/submission.json --require-output submission/methods.md` 会在结束前检查这两份文件，并保留上游工作区已有的交付条件。文件检查可与 `--verify` 一起运行。
+
 | 评测 | 代理接口 | 本地验证范围 |
 | --- | --- | --- |
 | [ASI-Bench](https://github.com/apexin-ai/ASI-Bench) | `--suite asi`，读取 `prompt.md` 和 `task_info.json` | 公开 seed31415 的上游本地评分器。部分题目另需 Docker |

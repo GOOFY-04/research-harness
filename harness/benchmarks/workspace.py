@@ -37,7 +37,7 @@ print the measurements. If a check fails, repair the result and rerun the check.
 Report remaining uncertainty. Do not use any grader, private data or reference solution."""
 
 
-def contract(suite, workspace):
+def contract(suite, workspace, extra_outputs=()):
     for protected in ("reference", "target_study", "framework_task_info.json"):
         if (workspace / protected).exists():
             raise ValueError(f"Use a prepared agent workspace without {protected}")
@@ -49,6 +49,7 @@ def contract(suite, workspace):
     if suite == "researchclaw":
         instruction = instruction.replace(str(workspace), "/workspace")
         required = ["report/report.md"]
+    required = list(dict.fromkeys([*required, *extra_outputs]))
     for name in required:
         safe_path(workspace, name)
     return instruction, required
@@ -194,6 +195,8 @@ def add_parser(commands):
     parser.add_argument("--steps", type=int, default=50)
     parser.add_argument("--verify", action="store_true",
                         help="Require a successful check run after the first complete submission")
+    parser.add_argument("--require-output", action="append", default=[], metavar="RELATIVE_FILE",
+                        help="Also require a nonempty workspace file before finishing (repeatable)")
     parser.add_argument("--development", nargs=2, type=Path, metavar=("REPORT", "INSTANCES"),
                         help="Revise a matching ASI seed31415 candidate using public local scores")
     parser.add_argument("--attribution-feedback", nargs=3, metavar=("CURVES", "BASELINE", "CANDIDATE"),
@@ -211,7 +214,7 @@ def execute(args, config):
         from harness.core.conversation import exchange_dir
         if any(exchange_dir().is_relative_to(root) for root in [workspace, *runtime_roots()]):
             raise ValueError("Keep the conversation exchange outside the workspace and runtime")
-    instruction, required = contract(args.suite, workspace)
+    instruction, required = contract(args.suite, workspace, getattr(args, "require_output", ()))
     if getattr(args, "attribution_feedback", None):
         from .attribution import revision_context
         instruction += "\n" + revision_context(args.suite, instruction, *args.attribution_feedback)
