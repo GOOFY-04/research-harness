@@ -191,6 +191,35 @@ def test_budget_and_malformed_response():
         asyncio.run(workspace.solve(client, "task", run, check, steps=2, seconds=0))
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_sandbox_mounts_trusted_python_at_external_interpreter_alias(tmp_path, monkeypatch, nested):
+    base, outer, inner = (tmp_path / name for name in ("base", "outer", "inner"))
+    for root in (base, outer, inner):
+        (root / "bin").mkdir(parents=True)
+    binary = base / "bin/python3.12"
+    binary.touch()
+    alias = outer / "bin/python3.12"
+    executable = inner / "bin/python"
+    intermediate = executable.with_name(binary.name)
+    try:
+        alias.symlink_to(binary)
+        if nested:
+            intermediate.symlink_to(alias)
+        executable.symlink_to(intermediate.name if nested else alias)
+    except OSError:
+        pytest.skip("Symlinks are unavailable for this test user")
+
+    monkeypatch.setattr(workspace, "sys", SimpleNamespace(
+        executable=str(executable), prefix=str(inner), base_prefix=str(base),
+    ))
+    monkeypatch.setattr(workspace, "shutil", SimpleNamespace(which=lambda _: True))
+    cmd = workspace.sandbox_command(tmp_path / "workspace")
+    mounts = [(cmd[i + 1], cmd[i + 2]) for i, arg in enumerate(cmd) if arg == "--ro-bind"]
+    assert (str(base), str(outer)) in mounts
+    assert all(source != str(outer) for source, _ in mounts)
+    assert cmd[-4:] == [str(executable), "-B", "-u", "-"]
+
+
 @pytest.mark.parametrize("forbidden", ["reference", "framework_task_info.json", "target_study"])
 def test_rejects_grader_directory(tmp_path, forbidden):
     (tmp_path / forbidden).mkdir()

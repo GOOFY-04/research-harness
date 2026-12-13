@@ -2,6 +2,7 @@
 import asyncio
 import json
 import math
+import os
 import re
 import shutil
 import signal
@@ -87,20 +88,33 @@ def sandbox_command(workspace):
            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
            "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"]
-    for root in runtime_roots():
+    roots = runtime_roots()
+    for root in roots:
         if root == Path("/"):
             raise ValueError("Cannot expose the filesystem root as a Python runtime")
         if root.is_relative_to("/usr"):
             continue
         cmd.extend(["--ro-bind", str(root), str(root)])
     executable = Path(sys.executable)
-    if executable.is_symlink():
-        # uv can point the venv at a versioned interpreter via an alias outside base_prefix.
-        target = executable.readlink()
-        if target.is_absolute() and not any(target.is_relative_to(root) for root in runtime_roots()):
-            if target.parent.name != "bin" or target.parent.parent == Path("/"):
+    resolved_binary = executable.resolve(strict=True)
+    link = executable
+    seen = set()
+    # A venv can reach a sibling venv's interpreter after an internal relative link.
+    while link.is_symlink():
+        seen.add(link)
+        target = Path(os.path.abspath(link.parent / link.readlink()))
+        if target in seen:
+            raise ValueError("Unsupported interpreter alias")
+        if not any(target.is_relative_to(root) for root in roots):
+            alias = target.parent.parent
+            base = Path(sys.base_prefix).resolve()
+            base_binary = base / "bin" / target.name
+            if (target.parent.name != "bin" or any(root.is_relative_to(alias) for root in roots)
+                    or base_binary.resolve() != resolved_binary):
                 raise ValueError("Unsupported interpreter alias")
-            cmd.extend(["--ro-bind", sys.base_prefix, str(target.parent.parent)])
+            cmd.extend(["--ro-bind", str(base), str(alias)])
+            break
+        link = target
     for name, value in {"HOME": "/tmp", "LANG": "C.UTF-8", "MPLBACKEND": "Agg",
                         "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
                         "PATH": f"{sys.prefix}/bin:/usr/bin:/bin"}.items():
