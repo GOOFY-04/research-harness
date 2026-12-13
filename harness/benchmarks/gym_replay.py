@@ -1,4 +1,4 @@
-"""Check ResearchGym Hopper development logs before comparing replay strategies."""
+"""Audit ResearchGym state-based MuJoCo development logs and replay comparisons."""
 
 import argparse
 import hashlib
@@ -11,6 +11,7 @@ from statistics import fmean, stdev
 
 BUDGET = 100_000
 NUM_SEEDS = 3
+NATIVE_ENVIRONMENTS = ("Hopper-v2", "Walker2d-v2")
 PROTOCOL = (
     "environment", "category", "scope", "budget", "mujoco", "torch", "numpy", "training_device",
     "critic_width", "updates_per_step", "model_sha256", "engine_sha256", "simulator_c_sha256", "sources",
@@ -58,11 +59,11 @@ def _read_log(path):
     raw = path.read_bytes()
     log = json.loads(raw)
     if (
-        log["environment"] != "Hopper-v2" or log["category"] != "gym"
+        log["environment"] not in NATIVE_ENVIRONMENTS or log["category"] != "gym"
         or log["scope"] != "native-physics-public-local" or log["mujoco"] != 210
         or log["budget"] != BUDGET or type(log["seed"]) is not int or log["seed"] < 0
     ):
-        raise ValueError("Expected a full local Hopper-v2 run with MuJoCo 2.1.0")
+        raise ValueError("Expected a full local Hopper-v2 or Walker2d-v2 run with MuJoCo 2.1.0")
     protocol = {field: log[field] for field in PROTOCOL}
     digests = [protocol[field] for field in ("model_sha256", "engine_sha256", "simulator_c_sha256")]
     sources = protocol["sources"]

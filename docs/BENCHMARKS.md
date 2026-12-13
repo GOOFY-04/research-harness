@@ -337,9 +337,9 @@ python -m harness.benchmarks.continual --suite \
 
 `splits` 列出每个划分两种方法的均值及变化。`dataset_macro_delta` 先在 ImageNet-R 内平均 5、10、20 阶段的三个变化值，再与其余三个数据集等权平均，仅供开发比较。`regressed_pairs` 统计两项指标中任一项下滑的配对数量，总计 18 对。不同版本的数据划分、去重实验和原始测试集的结果应分别报告。
 
-## 复核 ResearchGym Hopper 回放实验
+## 复核 ResearchGym 状态回放实验
 
-把各训练种子的 JSON 日志放进相应方法的目录。每侧要求三个独立训练种子、原版 Hopper-v2 模型、MuJoCo 2.1.0 和每种子 100,000 次环境交互。日志记录模拟器和源代码摘要、各检查点的逐回合回报，以及只在训练完成后使用的一组独立评估种子和逐回合回报。
+把各训练种子的 JSON 日志放进相应方法的目录。每侧要求三个独立训练种子、原版 Hopper-v2 或 Walker2d-v2 模型、MuJoCo 2.1.0 和每种子 100,000 次环境交互。每次比较使用同一个环境。日志记录模拟器和源代码摘要、各检查点的逐回合回报，以及只在训练完成后使用的一组独立评估种子和逐回合回报。
 
 ```bash
 python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced

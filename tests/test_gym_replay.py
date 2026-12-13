@@ -149,3 +149,16 @@ def test_checkpoint_pair_recomputes_policy_choice_from_shared_rounds(tmp_path):
     selected[0].with_suffix(".pt").write_bytes(b"modified weights")
     with pytest.raises(ValueError, match="weight digest"):
         gym_replay.compare_checkpoints(last, selected)
+
+
+def test_native_walker_cohorts_can_pair_without_mixing_environments(tmp_path):
+    a = suite(tmp_path / "uniform", "uniform")
+    b = suite(tmp_path / "candidate", "candidate")
+    for path in a + b:
+        rewrite(path, lambda log: log.update(environment="Walker2d-v2"))
+    result = gym_replay.compare(a, b)
+    assert result["baseline"]["design"]["protocol"]["environment"] == "Walker2d-v2"
+    for path in b:
+        rewrite(path, lambda log: log.update(environment="Hopper-v2"))
+    with pytest.raises(ValueError, match="same experimental design"):
+        gym_replay.compare(a, b)
