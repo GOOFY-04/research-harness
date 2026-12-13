@@ -208,7 +208,7 @@ def main():
     collection.add_argument("--collect-figures", action="store_true",
                             help="Include task-declared figures in local results")
     collection.add_argument("--collect-artifacts", action="store_true",
-                            help="Include task-declared figures, Markdown and text in local results")
+                            help="Collect supplementary files declared by the local task")
     parser.add_argument("--rootless-pidfile", type=Path,
                         help="Local Linux rootless dockerd PID file for private scratch ACLs")
     args = parser.parse_args()

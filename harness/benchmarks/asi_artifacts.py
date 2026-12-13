@@ -3,7 +3,6 @@ from pathlib import Path
 
 
 FIGURES = frozenset({"figure"})
-ARTIFACTS = FIGURES | {"markdown", "text"}
 
 
 def include_declared_outputs(workspace, declared, collected, kinds):
@@ -11,11 +10,14 @@ def include_declared_outputs(workspace, declared, collected, kinds):
     names = list(collected)
     root = Path(workspace).resolve(strict=True)
     for entry in declared:
-        if entry.get("type") not in kinds:
+        kind = entry.get("type")
+        if not isinstance(kind, str) or not kind or kind in ("code", "data"):
+            continue
+        if kinds is not None and kind not in kinds:
             continue
         name = entry["name"]
         rel = Path(name)
-        label = "figure" if entry["type"] == "figure" else "report"
+        label = "figure" if kind == "figure" else "artifact"
         if (not rel.parts or rel.anchor or ".." in rel.parts
                 or "\\" in name or ":" in name or rel.as_posix() != name):
             raise ValueError(f"Unsafe {label} path")
@@ -52,7 +54,7 @@ def run_adapter(collect_artifacts):
 
     class ArtifactAdapter(FigureAdapter):
         option = "collect_declared_artifacts"
-        kinds = ARTIFACTS
+        kinds = None
 
     original = direct_llm.DirectLLMAdapter
     try:

@@ -249,22 +249,23 @@ def test_figure_collection_rejects_linked_files(tmp_path):
 
 
 def test_artifact_collection_includes_declared_reports(tmp_path):
-    from harness.benchmarks.asi_artifacts import ARTIFACTS, include_declared_outputs
+    from harness.benchmarks.asi_artifacts import include_declared_outputs
     from harness.benchmarks.asi_figures import include_figures
 
     (tmp_path / "results").mkdir()
-    for path in ("results/report.md", "results/conclusion.txt", "draft.md"):
+    for path in ("results/report.md", "results/conclusion.txt", "results/image.png", "draft.md", "analysis.py"):
         (tmp_path / path).write_text("A result")
     files = [{"type": "markdown", "name": "results/report.md"},
-             {"type": "text", "name": "results/conclusion.txt"},
+             {"type": "conclusion", "name": "results/conclusion.txt"},
+             {"type": "image", "name": "results/image.png"},
              {"type": "code", "name": "analysis.py"}]
     assert not include_figures(tmp_path, files, [])
-    assert include_declared_outputs(tmp_path, files, ["stats.csv"], ARTIFACTS) == [
-        "stats.csv", "results/report.md", "results/conclusion.txt"
+    assert include_declared_outputs(tmp_path, files, ["stats.csv"], kinds=None) == [
+        "stats.csv", "results/report.md", "results/conclusion.txt", "results/image.png"
     ]
     files.append({"type": "text", "name": "../other.txt"})
     with pytest.raises(ValueError, match="Unsafe"):
-        include_declared_outputs(tmp_path, files, [], ARTIFACTS)
+        include_declared_outputs(tmp_path, files, [], kinds=None)
 
 
 def test_transfer_rejects_unmatched_figure_extension(tmp_path):

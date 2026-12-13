@@ -156,13 +156,25 @@ asibench submit --results-dir "$NEW_RUN" --no-upload \
 
 在 seed31415 的 B4 开发复测中，仅更改文件收集方式，激光雷达标定题从缺图导致的 0 分恢复到 87.59 分。相同程序的子集审计题恢复到 100 分。两者都属于交付修复。
 
-如果任务还声明了 Markdown 或纯文本报告，使用 `--collect-artifacts`，它收集 `figure`、`markdown` 和 `text` 三种额外交付物。只收集工作区内声明的普通文件。此模式与 `--collect-figures` 互斥，运行记录使用 `ArtifactAdapter` 和 `collect_declared_artifacts`。复核两套种子时应保持此设置一致。
+如果任务还声明了 Markdown、图像或结论等其他产物，使用 `--collect-artifacts`。原运行器处理代码和数据，扩展收集工作区内声明的其他普通文件。此模式与 `--collect-figures` 互斥，运行记录使用 `ArtifactAdapter` 和 `collect_declared_artifacts`。复核两套种子时应保持此设置一致。
 
 ### 本机 rootless Docker 的写入权限
 
 若在 Linux 或 WSL 使用本机 rootless Docker，上游传入的 `--user` 可能映射为宿主机的另一个 UID。只生成源码的题目可能正常，写入数组或表格时却会触发 `PermissionError`。可以在 `asi_direct` 命令中追加 `--rootless-pidfile "$PIDFILE"`，其中 `PIDFILE` 指向当前守护进程的 PID 文件。
 
 该选项要求 `DOCKER_HOST` 为本地 Unix 套接字，未设 `DOCKER_CONTEXT`，且守护进程使用显式的 `--rootless --host=... --pidfile=...` 参数。工具从对应进程的 `uid_map` 读取映射，使用 `setfacl` 为本次运行在主目录下单独创建的临时目录设置默认访问权限。子进程结束时清理该目录。输入数据目录、结果目录和评测器的容器参数均保持原状。
+
+### 断网运行公开评分器
+
+Linux 或 WSL 中可以通过 bubblewrap 在独立网络命名空间里运行上游公开评分器。
+
+```bash
+python -m harness.benchmarks.asi_score \
+  --results-dir "$PUBLIC_RUN" --instances-dir "$PUBLIC_INSTANCES" \
+  --tasks-dir "$ASI_ROOT/tasks" --parallel 2
+```
+
+运行器清空子进程环境，只读挂载运行产物、公开输入和本地评分代码。上游评分结果先写入独立临时目录，再发布为 `local_score_seed31415.json`。上游返回错误时，若报告已生成，仍保留报告并传回错误退出码。原任务中依赖远程裁判的项目可能缺少分数，汇总时应查看评分状态。
 
 ### 复核两个种子的同一份程序
 
