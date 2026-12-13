@@ -41,6 +41,8 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 | [ResearchClawBench](https://github.com/InternScience/ResearchClawBench) | `--suite researchclaw --workspace <WORKSPACE>`，由 TaskRunner 替换占位符 | 检查报告及相对路径引用的 PNG。学术质量分另需独立裁判 |
 | [AI4Sci-Bench](https://github.com/scaleapi/ai4sci-benchmark-public) | Harbor 导入 `harness.benchmarks.harbor:ResearchHarness`，传入绝对路径参数 `config_path` | `--suite ai4sci` 也可在公开工作区验证交付格式。运行验证器需要获准的评分数据 |
 
+ResearchClawBench 的多模态原型可以使用 `harness.benchmarks.visual_autoregression.VisualAutoregressor`。一个因果 Transformer 预测文本和图像块的码本索引。理解任务可传入已观测的连续图像块，生成时只使用此前生成的离散索引。若提供 `visual_grid`，观测分支会用二维卷积处理灰度图像块。此模块需要 PyTorch。
+
 ## 在本机运行 AstaBench 的 DS-1000 验证集
 
 本地入口仅选择 AstaBench 验证 ID，使用其格式要求和 Inspect Evals 的评分器。公开的 [DS-1000](https://huggingface.co/datasets/xlangai/DS-1000) 原始 JSONL 同时含有测试程序和参考答案，必须留在评测端。不要把整个文件放入对话或共享代理工作区。
