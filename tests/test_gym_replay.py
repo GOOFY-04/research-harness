@@ -84,3 +84,28 @@ def test_critic_width_is_an_explicit_single_factor(tmp_path):
         rewrite(path, lambda log: log.update(updates_per_step=2))
     with pytest.raises(ValueError, match="only in critic width"):
         gym_replay.compare(a, b, compare_widths=True)
+
+
+def test_checkpoint_cli_selects_earliest_best_development_mean(tmp_path, monkeypatch, capsys):
+    log = tmp_path / "train.json"
+    log.write_text(json.dumps({
+        "rounds": [
+            {"step": 10000, "mean": 5, "eval_seeds": [1, 2], "returns": [4, 6]},
+            {"step": 20000, "mean": 5, "eval_seeds": [1, 2], "returns": [5, 5]},
+            {"step": 30000, "mean": 3, "eval_seeds": [1, 2], "returns": [2, 4]},
+        ],
+        "completion": {"eval_seeds": [7, 11], "returns": [70, 80]},
+    }), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["gym_replay", "--select-checkpoint", str(log)])
+    gym_replay.main()
+    assert json.loads(capsys.readouterr().out) == {
+        "step": 10000, "development_mean": 5, "development_seeds": [1, 2],
+    }
+
+
+def test_checkpoint_selection_rejects_changes_to_development_cohort():
+    with pytest.raises(ValueError, match="cohort changed"):
+        gym_replay.select_development_checkpoint([
+            {"step": 10000, "mean": 5, "eval_seeds": [1, 2], "returns": [4, 6]},
+            {"step": 20000, "mean": 6, "eval_seeds": [1, 3], "returns": [5, 7]},
+        ])

@@ -33,6 +33,27 @@ def _mean(episode, recorded):
     return tuple(seeds), value
 
 
+def select_development_checkpoint(rounds):
+    """Select the highest mean on a fixed development seed cohort."""
+    if not rounds:
+        raise ValueError("Expected at least one development checkpoint")
+    previous_step = 0
+    development_seeds = None
+    best = None
+    for stage in rounds:
+        step = stage["step"]
+        if type(step) is not int or step <= previous_step:
+            raise ValueError("Development checkpoints must have increasing positive steps")
+        seeds, mean = _mean(stage, stage["mean"])
+        if development_seeds is not None and seeds != development_seeds:
+            raise ValueError("Development seed cohort changed between checkpoints")
+        if best is None or mean > best["development_mean"]:
+            best = {"step": step, "development_mean": mean, "development_seeds": list(seeds)}
+        development_seeds = seeds
+        previous_step = step
+    return best
+
+
 def _read_log(path):
     raw = path.read_bytes()
     log = json.loads(raw)
@@ -123,10 +144,20 @@ def compare(baseline, candidate, *, compare_widths=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("baseline", type=Path, help="Directory of complete seed logs")
+    parser.add_argument("baseline", type=Path, help="Complete seed-log directory or a single checkpoint log")
     parser.add_argument("candidate", type=Path, nargs="?", help="Directory for a paired candidate")
-    parser.add_argument("--compare-widths", action="store_true", help="Vary only the critic width")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compare-widths", action="store_true", help="Vary only the critic width")
+    mode.add_argument("--select-checkpoint", action="store_true",
+                      help="Select a checkpoint from development episodes in one JSON log")
     args = parser.parse_args()
+    if args.select_checkpoint:
+        if args.candidate is not None or not args.baseline.is_file():
+            parser.error("--select-checkpoint needs one development log")
+        log = json.loads(args.baseline.read_bytes())
+        result = select_development_checkpoint(log["rounds"])
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return
     if args.compare_widths and args.candidate is None:
         parser.error("--compare-widths requires a candidate directory")
     baseline = sorted(args.baseline.glob("*.json"))
