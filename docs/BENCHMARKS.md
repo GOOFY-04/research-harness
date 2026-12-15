@@ -478,3 +478,17 @@ curls, energy = simulate(u, v, frames=12, frame_dt=0.1, cfl=1.5, snapshots=(0, 6
 输出分别为三张涡量场和包含初始值在内的 13 个动能值。时间表应来自当前实例的公开题面。采用 [Wang 等人的涡粒子流映射方法](https://arxiv.org/abs/2505.21946)，每个单元配置 16 个粒子，每个子步重新初始化。流函数用离散正弦变换求解，回溯半步和推进粒子及逆映射梯度均使用四阶 Runge–Kutta 方法。该实现限于二维无黏流体和固定边界。
 
 使用 ASI-Bench 公开评分器时，如果 `task_eval.yaml` 中的形状依赖 `grid_size` 或 `n_frames`，应在运行前将对应的公开 `instance_meta.json` 放在框架的实例目录，和 `data/` 同级。上游运行器会把参数写入结果。若初次运行已经写入空参数，补齐元数据后应从原程序重新运行。模型工作区只需要题面和输入数据。
+
+## 叶片气体交换
+
+`harness.benchmarks.leaf_exchange.leaf_response` 按 [ASI-Bench 的公开输入约定](https://huggingface.co/datasets/Apexintelligence-AI/ASI-Bench-seed31415/tree/main/tasks/earth_science.farquhar_ballberry_photosynthesis__seed31415) 耦合 C3 或 C4 净同化与 Ball-Berry 气孔导度。气体分压以 Pa 计，温度以 K 计，输入光合有效辐射以 W/m² 计。饱和水汽压采用 [FAO 给出的温度关系式](https://www.fao.org/4/X0490E/x0490e07.htm)，并将 kPa 换算为 Pa。
+
+```python
+from harness.benchmarks.leaf_exchange import leaf_response
+
+uptake, resistance, ci, conductance, evaluations = leaf_response(
+    leaf_params, forcing_row, forcing_row["par_sun_wm2"], ci_init=15.0,
+)
+```
+
+求解器从给定初值计算一次扩散压力。如果落在物理区间内，优先尝试这个值，然后二分求根。最后一项是方程求值次数。夜间仍计算呼吸通量，净同化不为正时采用截距导度。该实现假设叶温等于气温，不涉及冠层能量平衡。
