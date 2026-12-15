@@ -106,3 +106,16 @@ def test_bisected_arc_with_two_equilateral_vertices():
     proof["coordinates"]["e"] = ["2*(" + t + ")/2" for t in proof["coordinates"]["f"]]
     with pytest.raises(ValueError, match="Degenerate"):
         check_certificate(setup, proof)
+
+
+def test_right_triangle_altitude_secants_and_forged_right_angle():
+    setup = (
+        "c a b = r_triangle c a b; d = foot d c a b; x = on_line x c d; "
+        "k = on_line k a x, on_circle k b c; l = on_line l b x, on_circle l a c; "
+        "m = on_line m a l, on_line m b k ? cong m k m l"
+    )
+    proof = certify(setup)
+    assert check_certificate(setup, proof) == 9
+    proof["coordinates"]["b"][0] = "1"
+    with pytest.raises(ValueError, match="r_triangle"):
+        check_certificate(setup, proof)

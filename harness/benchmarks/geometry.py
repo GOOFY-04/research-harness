@@ -275,6 +275,32 @@ def certify(statement):
             description.append(
                 "Fix the first side from (0,0) to (1,0) and the third vertex at (u,v), v nonzero."
             )
+    elif construction == "r_triangle" and len(vertices) == 3:
+        c, a, b = vertices
+        values.update(zip(vertices, (origin, right, (zero, u))))
+        free = iter([v, w, z])
+        description.append(
+            "Normalize the right triangle with legs along the axes of lengths 1 and u, u positive."
+        )
+        if len(ops) >= 5 and all(len(names) == 1 for names, parts in ops[1:5]):
+            d, x, k, ell = (item[0][0] for item in ops[1:5])
+            if (
+                ops[1][1] == (("foot", (c, a, b)),)
+                and ops[2][1] == (("on_line", (c, d)),)
+                and sorted(ops[3][1]) == sorted([("on_line", (a, x)), ("on_circle", (b, c))])
+                and sorted(ops[4][1]) == sorted([("on_line", (b, x)), ("on_circle", (a, c))])
+            ):
+                # Use the slope of CK as the free parameter instead of the altitude fraction.
+                reserved[k] = _mul((one, v), 2 * u * v / (1 + v * v))
+                reserved[x] = _meet((origin, (u, one)), (right, _sub(reserved[k], right)))
+                slope = (1 + v - u * v) / (u * v)
+                reserved[ell] = _mul((one, slope), 2 / (1 + slope * slope))
+                free = iter([w, z])
+                description.append(
+                    "Use slope v for the ray from the right angle to the first secant point. "
+                    "Intersect the secant with the altitude. For the second ray with slope t, "
+                    "collinearity requires (uvt-uv-v+1)(uvt+uv-v-1)=0. Use the second factor."
+                )
     elif construction == "iso_triangle" and len(vertices) == 3:
         values.update(zip(vertices, (origin, right, ((1 - u * u) / (1 + u * u), 2 * u / (1 + u * u)))))
         description.append("Use the rational unit circle through the two equal-radius vertices.")
@@ -530,12 +556,13 @@ def _check_premise(op, targets, p):
     x = targets[0]
     if op == "segment":
         return len(targets) == 2 and not p
-    if op in ("triangle", "iso_triangle"):
+    if op in ("triangle", "iso_triangle", "r_triangle"):
         a, b, c = targets
         return (
             not p
             and bool(_cross(_sub(b, a), _sub(c, a)))
-            and (op == "triangle" or _distance(a, b) == _distance(a, c))
+            and (op != "iso_triangle" or _distance(a, b) == _distance(a, c))
+            and (op != "r_triangle" or not _dot(_sub(b, a), _sub(c, a)))
         )
     if op in ("incenter", "incenter2", "excenter2"):
         a, b, c = p
