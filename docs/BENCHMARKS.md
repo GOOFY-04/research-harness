@@ -425,3 +425,17 @@ density, enclosed = stars.predict(profile_masses[:, None] / limit, radial_grid[N
 ```
 
 观测矩阵每行依次是质量、半径和两项标准差。剖面矩阵每行依次是质量、相对半径、相对中心密度、包围质量占比及后两项的标准差。缺失的观测通道填 `NaN`。默认 `weight=1`，增大它会提高剖面残差的权重。通过公开开发集调整过的权重须另行验证。评分反馈只传入两项汇总误差和四项得分比例，不传参考半径或逐星标签。
+
+### 随机顺序格点模拟
+
+`harness.benchmarks.lattice.simulate` 支持周期边界、全活跃初态、左右不对称和奇偶调制。每轮对长度为 L 的链有放回地访问 L 次，每次访问立即更新。返回数组沿四个维度分别索引系统大小、控制参数、重复实验和时间。
+
+```python
+from harness.benchmarks.lattice import simulate
+
+traces = simulate(task["protocol"], task["parameterization"], paired=True, independent_streams=True)
+density = traces.mean(axis=2)
+survival = (traces > 0).mean(axis=2)
+```
+
+`independent_streams=True` 给每次重复实验分配独立的 NumPy 子随机流。`paired=True` 让不同控制参数共用同一组随机访问和抽样。计算不确定性时应重采样整条配对轨迹。对小尺寸系统应报告吸收状态比例，若大系统仍未达到观察所需的衰减水平，不能仅凭一次斜率拟合判断普适类。
