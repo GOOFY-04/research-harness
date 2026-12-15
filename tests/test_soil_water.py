@@ -1,7 +1,9 @@
-import numpy as np
 import pytest
 
-from harness.benchmarks.soil_water import simulate
+np = pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+
+from harness.benchmarks.soil_water import simulate  # noqa: E402
 
 
 def inputs(fraction=.55):

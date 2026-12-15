@@ -1,7 +1,9 @@
-import numpy as np
 import pytest
 
-from harness.benchmarks.surface_fit import Surface, fit, refine
+np = pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+
+from harness.benchmarks.surface_fit import Surface, fit, refine  # noqa: E402
 
 
 def _truth():

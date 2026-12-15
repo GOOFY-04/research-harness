@@ -1,7 +1,9 @@
-import numpy as np
 import pytest
 
-from harness.benchmarks.planar_fronts import recover, slice_fronts
+np = pytest.importorskip("numpy")
+pytest.importorskip("scipy")
+
+from harness.benchmarks.planar_fronts import recover, slice_fronts  # noqa: E402
 
 
 @pytest.mark.parametrize("coupled", [True, False])
