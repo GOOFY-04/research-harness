@@ -211,6 +211,21 @@ python -m harness.benchmarks.asi_transfer "$SCORED_31415" "$RUN_42"
 
 输出只含公开开发分数和本地记录，`seed42_score` 和供应商用量保持为空。文件摘要不能证明成绩的真实性、提示内容一致、首次作答、模型身份或参评资格。若任务要求不同文件或多文件程序，应按该任务的提交协议另行检查。
 
+## 分离不规则观测中的周期信号
+
+`harness.benchmarks.periodic.separate_periods` 需要 NumPy 和 SciPy。输入一维观测时间、形状为 `(通道数, 观测数)` 的观测矩阵以及同形状的标准差。第一个通道包含待估信号和背景，其余通道用于估计背景。每个通道的背景分量可有不同的相位、振幅和常数项。背景基频与一阶谐波在所有通道中共享频率。
+
+```python
+from harness.benchmarks.periodic import separate_periods
+
+fit = separate_periods(times - epoch, values, errors, min_period=2, min_background_period=4)
+forecast = fit.forecast(future_times - epoch)
+```
+
+时间与最短周期使用同一单位。频率搜索保留多个局部极小值，再联合优化主通道与辅助通道。可设置 `amplitude_prior`，在比较候选频率时限制前景系数相对于主通道标准差的大小。未检测到前景时，预测为零。模型选择使用启发式惩罚，无法给出天体发现的统计显著性。
+
+周期接近背景或其谐波时，拟合残差较小仍可能出现较大的远期相位误差。对 ASI 的行星活动分离任务，开发反馈会分别给出观测拟合、预测、参数和背景分解的公开汇总分数，不包含逐例目标。
+
 ## 复核 ResearchGym 时间序列解释实验
 
 如需从分类器直接生成候选排序，可使用下列接口。它只依赖输入和模型预测，无需测试标签。

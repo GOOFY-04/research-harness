@@ -177,6 +177,14 @@ def _score_lines(component):
     details = component.get("details")
     if not isinstance(details, dict):
         return
+    if name == "planet_activity_sep_score":
+        means = details.get("component_means")
+        if isinstance(means, dict):
+            for key in ("observation_fit", "forecast", "parameters", "background_decomposition"):
+                mean = means.get(key)
+                if _number(mean) and 0 <= mean <= 1:
+                    yield f"{key}: fraction {mean}"
+        return
     # Some scorers wrap every channel in a single custom component. Expose
     # just the aggregate points, never raw labels, per-record data or messages.
     for label, value in details.items():

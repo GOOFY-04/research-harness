@@ -334,6 +334,15 @@ def test_extra_aggregate_scores_are_bounded_and_never_include_records():
     assert not any(k in " ".join(lines) for k in ("truth", "per_root", "label_accuracy", "sensitive"))
 
 
+def test_periodic_feedback_keeps_only_bounded_aggregate_fractions():
+    means = {"forecast": .3, "observation_fit": 1., "parameters": -1, "case_id": 7,
+             "background_decomposition": float("nan"), "reference": .88}
+    item = dict(scorer_name="planet_activity_sep_score", score=45, max_score=100,
+                details={"component_means": means, "per_case": {"score": .75}, "private_score": 9})
+    assert list(feedback._score_lines(item)) == [
+        "planet_activity_sep_score: 45 / 100", "observation_fit: fraction 1.0", "forecast: fraction 0.3"]
+
+
 def test_only_registered_snowpack_channel_errors_reach_revisions():
     channels = dict(temperature_K=.5, ice_mm=0, liquid_mm=False, thickness_m=-1,
                     density_kg_m3=float("inf"), reference=33, trajectory=[.35])
