@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import site
 import subprocess
@@ -17,7 +18,25 @@ from harness.core.io import atomic_json
 REPORT = "local_score_seed31415.json"
 
 
-def sandbox_command(results, instances, tasks, scratch, parallel):
+def cached_environment(source, package_root):
+    """Bind a trusted upstream task runtime by key without sharing its parent cache."""
+    source = source.resolve(strict=True)
+    if not re.fullmatch(r"[0-9a-f]{16}", source.name):
+        raise ValueError("Expected an upstream task environment cache key")
+    metadata = source / "task_env.json"
+    if (not metadata.is_file() or metadata.is_symlink() or not (source / "bin/python").is_file()
+            or not (source / "pyvenv.cfg").is_file()):
+        raise ValueError("Incomplete task environment")
+    spec = json.loads(metadata.read_text(encoding="utf-8"))
+    if not isinstance(spec, dict) or spec.get("cache_key") != source.name:
+        raise ValueError("Task environment key mismatch")
+    target = package_root / ".ai4sci-bench" / "task-envs" / source.name
+    if not target.is_dir() or target.resolve() != target:
+        raise ValueError(f"Create the mount point under the upstream checkout first: {target}")
+    return ["--ro-bind", str(source), str(target)]
+
+
+def sandbox_command(results, instances, tasks, scratch, parallel, task_env=None):
     """Mount only the upstream code, runtime, benchmark inputs and report directory."""
     bwrap = shutil.which("bwrap")
     if sys.platform != "linux" or not bwrap:
@@ -39,6 +58,8 @@ def sandbox_command(results, instances, tasks, scratch, parallel):
     ]
     for path in mounts:
         command.extend(("--ro-bind", str(path), str(path)))
+    if task_env is not None:
+        command.extend(cached_environment(task_env, package_root))
     for path, name in ((results, "/run-results"), (instances, "/instances"), (tasks, "/tasks")):
         command.extend(("--ro-bind", str(path.resolve(strict=True)), name))
     command.extend(("--bind", str(scratch), "/score-output", "--chdir", "/tmp"))
@@ -61,6 +82,8 @@ def main():
     parser.add_argument("--results-dir", required=True, type=Path)
     parser.add_argument("--instances-dir", required=True, type=Path)
     parser.add_argument("--tasks-dir", required=True, type=Path)
+    parser.add_argument("--task-env", type=Path,
+                        help="Trusted, prebuilt TaskEnvironmentManager directory for runtime=task")
     parser.add_argument("--output", type=Path, help=f"Report path (default: results-dir/{REPORT})")
     parser.add_argument("--parallel", type=int, default=1)
     args = parser.parse_args()
@@ -70,8 +93,8 @@ def main():
     with TemporaryDirectory(prefix="harness-asi-") as scratch:
         try:
             command = sandbox_command(args.results_dir, args.instances_dir, args.tasks_dir,
-                                      Path(scratch), args.parallel)
-        except ValueError as exc:
+                                      Path(scratch), args.parallel, args.task_env)
+        except (ValueError, OSError) as exc:
             parser.error(str(exc))
         # Keep the official scorer's diagnostics even if an evaluator error
         # produces a nonzero exit code. The original run tree stays read-only.
