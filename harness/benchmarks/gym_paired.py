@@ -40,7 +40,7 @@ def _endpoints(spec, budget):
 def _check_replay_spans(plan, frozen):
     """Check how many targets of each length a fixed-duration DMC run emits."""
     sampler = plan["sampler"]
-    if plan["category"] != "dmc_state" or sampler["mode"] != "uniform-nstep":
+    if plan["category"] != "dmc_state" or sampler["mode"] not in ("uniform-nstep", "paired-return-nstep"):
         return
     horizon, gamma = sampler.get("horizon"), sampler.get("gamma")
     if (type(horizon) is not int or horizon < 1 or type(gamma) not in (float, int)
@@ -67,6 +67,15 @@ def _check_replay_spans(plan, frozen):
 def _check_update_counts(plan, frozen):
     """Audit cumulative learner work separately from the environment budget."""
     schedule = ("warmup_steps", "replay_batch_size", "actor_every")
+    paired = plan["sampler"]["mode"] == "paired-return-nstep"
+    if paired and (
+        plan.get("category") != "dmc_state"
+        or type(plan.get("replay_batch_size")) is not int or plan["replay_batch_size"] % 2
+        or not isinstance(plan.get("priority_sha256"), str)
+        or not SHA256.fullmatch(plan["priority_sha256"])
+        or plan["priority_sha256"] != frozen.get("priority_sha256")
+    ):
+        raise ValueError("Invalid paired replay registration or sampler digest")
     if not any(field in plan for field in schedule):
         return  # Older protocols registered no counters.
     if any(type(plan.get(k)) is not int or plan[k] < int(k != "warmup_steps")
@@ -77,7 +86,18 @@ def _check_update_counts(plan, frozen):
     def check(row, step, *, total=False):
         updates = max(0, step - plan["warmup_steps"]) * plan["updates_per_step"]
         expected = {"critic_updates": updates, "actor_updates": updates // plan["actor_every"]}
-        if total:
+        if paired:
+            half = updates * (batch // 2)
+            expected.update(uniform=half, paired=half)
+            if not isinstance(row, dict) or any(
+                type(row.get(k)) is not int or row[k] < 0 for k in ("replaced","ties")
+            ) or row["replaced"] + row["ties"] > half:
+                raise ValueError("Invalid pair selection counters")
+            if total:
+                expected["batch"] = batch
+            else:
+                expected["critic_samples"] = updates * batch
+        elif total:
             expected.update(batch=batch, uniform=updates * batch)
         else:
             expected["critic_samples"] = updates * batch
@@ -89,6 +109,14 @@ def _check_update_counts(plan, frozen):
     for row in frozen["rounds"]:
         check(row, row["step"])
     check(frozen.get("samples"), plan["budget"], total=True)
+    if paired:
+        previous = (0, 0, 0)
+        for row in [*frozen["rounds"], frozen["samples"]]:
+            kept = row["paired"] - row["replaced"] - row["ties"]
+            current = (row["replaced"], row["ties"], kept)
+            if any(x < y for x,y in zip(current,previous)):
+                raise ValueError("Pair outcome counts cannot decrease")
+            previous = current
 
 
 def candidate_endpoints(plan, plan_sha, seed, frozen):
@@ -150,7 +178,7 @@ def _check_frozen_control(plan, root):
         sampler = plan["sampler"]
         expected = {"mode": "uniform-nstep", "horizon": plan["control_horizon"], "gamma": sampler.get("gamma")}
         if (type(plan["control_horizon"]) is not int or plan["control_horizon"] < 1
-                or sampler["mode"] != "uniform-nstep" or parent["sampler"] != expected):
+                or sampler["mode"] not in ("uniform-nstep", "paired-return-nstep") or parent["sampler"] != expected):
             raise ValueError("Control replay horizon or discount differs from registration")
     previous = set(parent["holdout_seeds"] + parent["challenge_seeds"])
     if previous.intersection(plan["holdout_seeds"] + plan["challenge_seeds"]):
