@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -241,6 +242,25 @@ def test_ai4sci_contract_waits_for_each_explicit_submission_file(tmp_path):
         workspace.contract("ai4sci", tmp_path, ("../outside.txt",))
 
 
+def _png_chunk(name, data):
+    return len(data).to_bytes(4, "big") + name + data + zlib.crc32(name + data).to_bytes(4, "big")
+
+
+def _gray_pixel():
+    return (b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", b"\0\0\0\1\0\0\0\1\x08\0\0\0\0")
+            + _png_chunk(b"IDAT", zlib.compress(b"\0\x80")) + _png_chunk(b"IEND", b""))
+
+
+def test_png_integrity_rejects_truncation_bad_crc_and_missing_data(tmp_path):
+    path = tmp_path / "figure.png"
+    valid = _gray_pixel()
+    for invalid in (valid[:8], valid[:-1], valid[:33] + valid[-12:],
+                    valid[:41] + bytes([valid[41] ^ 1]) + valid[42:],
+                    valid[:33] + b"\x7f\xff\xff\xffIDAT"):
+        path.write_bytes(invalid)
+        assert not workspace._png_structure(path)
+
+
 def test_file_contracts(tmp_path):
     assert workspace.check_outputs(tmp_path, "ai4sci", [])
     (tmp_path / "submission").mkdir()
@@ -250,6 +270,8 @@ def test_file_contracts(tmp_path):
     (tmp_path / "report/report.md").write_text("![Result](images/foo.png)")
     assert "foo.png" in workspace.check_outputs(tmp_path, "researchclaw", ["report/report.md"])
     (tmp_path / "report/images/foo.png").write_bytes(b"fixture")
+    assert "Invalid PNG" in workspace.check_outputs(tmp_path, "researchclaw", ["report/report.md"])
+    (tmp_path / "report/images/foo.png").write_bytes(_gray_pixel())
     assert not workspace.check_outputs(tmp_path, "researchclaw", ["report/report.md"])
     with pytest.raises(ValueError):
         workspace.check_outputs(tmp_path, "asi", ["../secret"])

@@ -43,6 +43,8 @@ python -m harness.core.conversation reply "$REQUEST_ID" < response.txt
 
 ResearchClawBench 的多模态原型可以使用 `harness.benchmarks.visual_autoregression.VisualAutoregressor`。一个因果 Transformer 预测文本和图像块的码本索引。理解任务可传入已观测的连续图像块，生成时只使用此前生成的离散索引。若提供 `visual_grid`，观测分支会用二维卷积处理灰度图像块。此模块需要 PyTorch。
 
+ResearchClawBench 在结束前会检查报告引用的 PNG 文件签名、首尾数据块、图像数据块和各块的 CRC。结构检查不解码像素，无法判断坐标、图例和图像内容是否正确。启用 `--verify` 后，复核提示会提醒智能体核对输入坐标与响应值是否一一对应，说明模拟数据的来源，并按外推组分别检查误差。
+
 ## 在本机运行 AstaBench 的 DS-1000 验证集
 
 本地入口仅选择 AstaBench 验证 ID，使用其格式要求和 Inspect Evals 的评分器。公开的 [DS-1000](https://huggingface.co/datasets/xlangai/DS-1000) 原始 JSONL 同时含有测试程序和参考答案，必须留在评测端。不要把整个文件放入对话或共享代理工作区。

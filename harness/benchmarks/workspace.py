@@ -8,6 +8,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 from time import monotonic
 
@@ -31,6 +32,10 @@ FINISH on its own line followed by a short factual summary. Python print output 
 
 VERIFICATION = """Before finalizing, run a separate Python check against the saved artifacts.
 Reload the files and verify the task's explicit thresholds, shapes, units and ordering.
+For paired series check coordinate counts and identifiers before fitting. If the inputs
+cannot be aligned uniquely, label assumptions and test their effect on the conclusions.
+Distinguish simulated inputs from measurements. For extrapolation, check performance
+on the relevant held-out groups separately whenever development data allow it.
 Where applicable, recompute errors from the original inputs by an independent method.
 Check difficult cases separately, including ill-conditioned and failed cases. A small
 update alone does not establish convergence. Use assertions for required invariants and
@@ -56,6 +61,42 @@ def contract(suite, workspace, extra_outputs=()):
     return instruction, required
 
 
+def _png_structure(path):
+    """Check the chunk envelope and CRCs without decoding untrusted image pixels."""
+    with path.open("rb") as stream:
+        if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+            return False
+        first = True
+        has_pixels = False
+        while True:
+            header = stream.read(8)
+            if len(header) != 8:
+                return False
+            length = int.from_bytes(header[:4], "big")
+            kind = header[4:]
+            if first != (kind == b"IHDR") or length > 0x7fffffff:
+                return False
+            if first and length != 13:
+                return False
+            checksum = zlib.crc32(kind)
+            remaining = length
+            while remaining:
+                block = stream.read(min(remaining, 65536))
+                if not block:
+                    return False
+                if first and (block[:4] == bytes(4) or block[4:8] == bytes(4)):
+                    return False
+                checksum = zlib.crc32(block, checksum)
+                remaining -= len(block)
+            if stream.read(4) != checksum.to_bytes(4, "big"):
+                return False
+            first = False
+            if kind == b"IDAT" and length:
+                has_pixels = True
+            if kind == b"IEND":
+                return length == 0 and has_pixels and not stream.read(1)
+
+
 def check_outputs(workspace, suite, required):
     def present(name):
         path = safe_path(workspace, name)
@@ -67,7 +108,15 @@ def check_outputs(workspace, suite, required):
         figures = re.findall(r"!\[[^\]]*\]\((images/[^)]+\.png)\)", report)
         if not figures:
             missing.append("PNG figures linked from report/report.md")
-        missing.extend(name for name in figures if not present("report/" + name))
+        bad_figures = []
+        for name in dict.fromkeys(figures):
+            relative = "report/" + name
+            if not present(relative):
+                missing.append(name)
+            elif not _png_structure(safe_path(workspace, relative)):
+                bad_figures.append(name)
+        if bad_figures:
+            return "Invalid PNG structure or checksum: " + ", ".join(bad_figures)
     if suite == "ai4sci" and not any(
         path.is_file() and not path.is_symlink() and path.stat().st_size
         for path in safe_path(workspace, "submission").rglob("*")
