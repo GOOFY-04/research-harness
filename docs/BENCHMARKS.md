@@ -410,3 +410,18 @@ python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
 在回合边界使用重置前的最后观测。到达时间限制时返回剩下的短窗口并保留后续价值折扣，真正终止时将折扣置零。两个回合的奖励不会混入同一个目标。
 
 对于固定回合长度的 DMC 状态任务，在协议的 `sampler` 中登记 `mode="uniform-nstep"`、`horizon` 和 `gamma`，在冻结记录的 `samples.span_counts` 中按跨度记录样本数。核验器会结合交互预算与回合长度检查窗口数量。三步回放在每个 1,000 步的回合中应产生 998 个三步窗口和各一个一步、两步窗口。
+
+### 白矮星结构反演
+
+`harness.benchmarks.compact_star.ColdSequence` 用 NumPy 和 SciPy 积分[零温简并气体的球对称平衡方程](https://link.springer.com/article/10.1007/s13538-025-01841-7)。它假设恒星无自转，用两个独立标度拟合质量和长度，不处理高温或相对论性引力。所有半径与剖面来自同一条稳定支。
+
+```python
+from harness.benchmarks.compact_star import ColdSequence
+
+stars = ColdSequence(surface=1e-4)
+limit, scale, residuals = stars.fit(observations, fragments, minimum_limit=max(query_masses))
+radii = stars.radius_at(query_masses, limit, scale)
+density, enclosed = stars.predict(profile_masses[:, None] / limit, radial_grid[None, :])
+```
+
+观测矩阵每行依次是质量、半径和两项标准差。剖面矩阵每行依次是质量、相对半径、相对中心密度、包围质量占比及后两项的标准差。缺失的观测通道填 `NaN`。默认 `weight=1`，增大它会提高剖面残差的权重。通过公开开发集调整过的权重须另行验证。评分反馈只传入两项汇总误差和四项得分比例，不传参考半径或逐星标签。

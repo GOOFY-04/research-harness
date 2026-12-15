@@ -177,6 +177,16 @@ def _score_lines(component):
     details = component.get("details")
     if not isinstance(details, dict):
         return
+    if name == "white_dwarf_sparse_inference":
+        for key in ("holdout_curve_relative_l2", "mid_branch_radius_max_relative_error"):
+            error = details.get(key)
+            if _number(error) and error >= 0:
+                yield f"{key}: {error}"
+        for key in ("curve_fraction", "mid_branch_fraction", "profiles_fraction", "summary_fraction"):
+            value = details.get(key)
+            if _number(value) and 0 <= value <= 1:
+                yield f"{key}: fraction {value}"
+        return
     if name == "planet_activity_sep_score":
         means = details.get("component_means")
         if isinstance(means, dict):

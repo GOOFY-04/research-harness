@@ -343,6 +343,17 @@ def test_periodic_feedback_keeps_only_bounded_aggregate_fractions():
         "planet_activity_sep_score: 45 / 100", "observation_fit: fraction 1.0", "forecast: fraction 0.3"]
 
 
+def test_stellar_feedback_never_emits_reference_radii_or_individual_stars():
+    item = dict(scorer_name="white_dwarf_sparse_inference", score=73, max_score=100,
+                details=dict(holdout_curve_relative_l2=.025, mid_branch_radius_max_relative_error=-1,
+                             curve_fraction=.6, profiles_fraction=.8, mid_branch_fraction=True,
+                             summary_fraction=1.1, mid_branch_reference_radii_km=[12345],
+                             summary_details={"score": .14}, per_star_score=5))
+    assert list(feedback._score_lines(item)) == [
+        "white_dwarf_sparse_inference: 73 / 100", "holdout_curve_relative_l2: 0.025",
+        "curve_fraction: fraction 0.6", "profiles_fraction: fraction 0.8"]
+
+
 def test_only_registered_snowpack_channel_errors_reach_revisions():
     channels = dict(temperature_K=.5, ice_mm=0, liquid_mm=False, thickness_m=-1,
                     density_kg_m3=float("inf"), reference=33, trajectory=[.35])
