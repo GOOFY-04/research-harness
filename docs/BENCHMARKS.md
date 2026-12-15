@@ -643,3 +643,9 @@ assert check_certificate(statement, certificate) == 2
 `water_dimer.decompose` 对两个有序的 O、H、H 片段使用相同的二聚体基组和单体虚中心。计算单体间静电能后，将非正交占据轨道反对称化得到冻结行列式，取其与静电项之差估计交换排斥。二聚体的 Hartree–Fock 弛豫能估计诱导项，色散使用两组单体的独立粒子二阶响应。[SAPT 术语与分量](https://psicode.org/psi4manual/master/sapt.html)给出了更完整的展开。本近似没有显式计算所有交换修正，四项之和不应称作严格的 SAPT0 能量。
 
 基组按 [Basis Set Exchange 的日历规则](https://molssi-bse.github.io/basis_set_exchange/calendarization.html)从 aug-cc-pVDZ 构建 jun-cc-pVDZ。氢原子使用 cc-pVDZ，氧原子去掉最弥散的一层 d 函数。输入位置单位为埃，输出按静电、交换、诱导和色散排列，单位为 kcal/mol。需要 PySCF 和 NumPy。
+
+### 从周期性偏置记录重建自由能面
+
+`periodic_bias` 在弧度坐标上处理两个周期为 2π 的角度。每次沉积记录两个角度和以 kJ/mol 计的实际高度。`surface` 从这些记录重新累加周期高斯函数，按 [well-tempered metadynamics](https://arxiv.org/abs/0803.3861) 的偏置因子换算自由能，并将全局极小值设为零。行对应第一个角度，列对应第二个角度。
+
+`averaged` 统计每次沉积出现在多少个后半程快照中，一次加权求和得到与逐张重建后平均相同的相对能量。`basins` 使用周期邻域判断极小值，并在跨越角度边界时去重。轨迹复算只需 NumPy 和 SciPy。采样另需 OpenMM，使用 Reference 平台。`replicas` 检查所有副本的总步数和初始化种子。时间平均与多次独立采样能帮助估计波动，不能单独证明已收敛。
