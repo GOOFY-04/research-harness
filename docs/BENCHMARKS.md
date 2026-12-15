@@ -515,3 +515,23 @@ ResearchGym 的 `gym_paired` 可按 `warmup_steps`、`updates_per_step`、`repla
 `harness.benchmarks.soil_water.simulate(profile, site, rain_mm, pet_mm)` 接受逐层属性、站点参数、逐日降水和潜在蒸散量。按站点步长求解三对角线性系统，返回每天结束时的各层体积含水量、地下水位和储量，以及入渗、地表径流、净补给、基流、向下排水和实际蒸散六项日通量。土壤和含水层之间的净补给可能为负，核算总水量时只扣除径流、基流和实际蒸散。
 
 本实现适用于未冻结的分层土柱，假定日内均匀降水、指数型根系分布和固定给水度。导水率取上层饱和值并按界面相对含水量衰减。根深尺度 0.4 米等参数在公开样例上选择，跨站点应用需重新检验。控制方程背景见 [CLM 水文过程说明](https://files.cesm.ucar.edu/models/clm/4/CLM4_Tech_Note.pdf#page=164)。
+
+### 由能量、力和曲率观测拟合二维势能面
+
+`surface_fit.fit` 将三组观测按各自的标准差加权。先拟合五次多项式，再逐个寻找能解释残差的局部高斯项。对每组中心和宽度，线性系数都通过最小二乘求解。`refine` 适用于选定坐标轴与局部主方向接近的情形，它将高斯项的相关系数固定为零，再剔除统计上较弱的多项式项。
+
+```python
+from harness.benchmarks.surface_fit import Surface, refine
+
+locations, weights, residuals = refine([energy, force, curvature], origin, frame)
+potential = Surface(origin, frame, locations, weights)
+value, gradient, hessian = potential.evaluate(position)
+```
+
+每行依次包含编号、横纵坐标、观测分量和标准差。力取负梯度，曲率分量顺序为 xx、xy、yy。`frame` 的两列分别为纵向和横向单位向量。五折验证按各表行号模 5 分组，同一行的全部分量一起留出。对含噪观测的验证误差和对潜在曲面的估计不确定性要分开记录。
+
+### 从散点恢复移动间断
+
+`planar_fronts.recover(t, x, y, u)` 从强度分布的间隙区分分段常值状态，用各样本所属区间约束边界位置。可行集有界且非空时取其几何中心。默认拟合共享的 Burgers 通量系数，`coupled=False` 允许各条边界独立移动。`slice_fronts` 在给定时刻返回按 y、x 排列的场和物理坐标上的边界点、单位法向及有符号速度。
+
+适用范围是相互平行、尚未碰撞的平直间断，且从高值指向低值的法向具有正的 x 分量。平行边界只能确定通量系数在法向上的投影，默认采用最小范数解，投影与单位系数相容时优先使用单位系数。不能根据拟合残差断言两个方向的系数均已被独立识别。
