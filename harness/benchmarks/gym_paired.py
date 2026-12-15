@@ -37,6 +37,28 @@ def _endpoints(spec, budget):
     return spec
 
 
+def _check_replay_spans(plan, frozen):
+    """Check how many targets of each length a fixed-duration DMC run emits."""
+    sampler = plan["sampler"]
+    if plan["category"] != "dmc_state" or sampler["mode"] != "uniform-nstep":
+        return
+    horizon, gamma = sampler.get("horizon"), sampler.get("gamma")
+    if (type(horizon) is not int or horizon < 1 or type(gamma) not in (float, int)
+            or not 0 <= gamma <= 1):
+        raise ValueError("Invalid registered replay horizon or discount")
+    duration = DMC_CONTROL["episode_limit"]
+    episodes, remaining = divmod(plan["budget"], duration)
+    if remaining:
+        raise ValueError("Expected a whole number of DMC episodes")
+    longest = min(horizon, duration)
+    expected = {str(i): episodes for i in range(1, longest)}
+    expected[str(longest)] = episodes * (duration - longest + 1)
+    samples = frozen.get("samples")
+    actual = samples.get("span_counts") if isinstance(samples, dict) else None
+    if actual != expected or any(type(n) is not int for n in actual.values()):
+        raise ValueError("Replay span counts disagree with episode boundaries")
+
+
 def candidate_endpoints(plan, plan_sha, seed, frozen):
     """Verify that the recorded candidate selection follows its fixed development cohort."""
     if (
@@ -45,6 +67,7 @@ def candidate_endpoints(plan, plan_sha, seed, frozen):
         or frozen["mode"] != plan["sampler"]["mode"]
     ):
         raise ValueError(f"Candidate log disagrees with the registered plan for training seed {seed}")
+    _check_replay_spans(plan, frozen)
     rounds = frozen["rounds"]
     best = select_development_checkpoint(rounds)
     if rounds[-1]["step"] != plan["budget"] or best["development_seeds"] != plan["development_seeds"]:
@@ -184,12 +207,40 @@ def audit(folder, *, control_logs=None):
             "steps_executed": sum(row["steps_executed"] for row in runs)}
 
 
+def seed_sensitivity(summary):
+    """Omit whole training seeds, keeping every paired test cohort intact."""
+    seeds = summary["training_seeds"]
+    if len(seeds) < 2 or len(set(seeds)) != len(seeds):
+        raise ValueError("Expected at least two distinct training seeds")
+    results = {}
+    for phase, points in summary["comparisons"].items():
+        results[phase] = {}
+        for point, comparison in points.items():
+            deltas = comparison["deltas"]
+            if len(deltas) != len(seeds):
+                raise ValueError("Expected one paired difference per training seed")
+            omitted = {str(seed): fmean(deltas[:i] + deltas[i + 1:]) for i, seed in enumerate(seeds)}
+            results[phase][point] = {
+                "wins": sum(v > 0 for v in deltas),
+                "ties": sum(v == 0 for v in deltas),
+                "losses": sum(v < 0 for v in deltas),
+                "mean_delta_without_seed": omitted,
+                "minimum": min(omitted.values()),
+                "maximum": max(omitted.values()),
+            }
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="directory with the protocol, policy logs and episode results")
     parser.add_argument("--control-logs", type=Path, help="check both methods' weights and original control logs")
+    parser.add_argument("--sensitivity", action="store_true", help="recompute paired means omitting each training seed")
     args = parser.parse_args()
-    print(json.dumps(audit(args.folder, control_logs=args.control_logs), indent=2, allow_nan=False))
+    summary = audit(args.folder, control_logs=args.control_logs)
+    if args.sensitivity:
+        summary["seed_sensitivity"] = seed_sensitivity(summary)
+    print(json.dumps(summary, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

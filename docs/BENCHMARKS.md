@@ -382,8 +382,12 @@ python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
 
 `--control-logs` 指向包含 `last/`、`selected/` 两套原始日志和权重的目录。启用后还会核对双方的权重文件、检查点时序以及原测试种子与新种子的独立性。只提供评估记录和冻结日志时可省略该参数，输出中的 `weight_files_verified` 会标明核验范围。
 
+加上 `--sensitivity` 可按训练种子统计胜、平、负的次数，并逐一省略一对同种子的结果，重算其余种子的平均差值。若最小值和最大值跨过零，单个训练种子的结果就足以改变平均差值的方向。这项检查只能说明结果对所选种子的敏感性。
+
 ### 多步回放
 
 每个并行环境单独创建一个 `harness.benchmarks.gym_returns.NStepReturns(horizon=3, gamma=0.99)`。每步调用 `add(state, action, reward, successor, terminated=terminated, truncated=truncated)`，把返回的所有样本放进回放缓冲区。更新目标为 `sample.reward + sample.discount * value(sample.successor)`，其中回报和折扣已按实际跨度计算。
 
 在回合边界使用重置前的最后观测。到达时间限制时返回剩下的短窗口并保留后续价值折扣，真正终止时将折扣置零。两个回合的奖励不会混入同一个目标。
+
+对于固定回合长度的 DMC 状态任务，在协议的 `sampler` 中登记 `mode="uniform-nstep"`、`horizon` 和 `gamma`，在冻结记录的 `samples.span_counts` 中按跨度记录样本数。核验器会结合交互预算与回合长度检查窗口数量。三步回放在每个 1,000 步的回合中应产生 998 个三步窗口和各一个一步、两步窗口。

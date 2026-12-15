@@ -61,6 +61,34 @@ def test_paired_heldout_audit_counts_only_distinct_actors(tmp_path):
     assert report["steps_executed"] == 45_000
 
 
+def test_sensitivity_omits_entire_seed_pairs_and_keeps_zeros(tmp_path):
+    _paired_runs(tmp_path)
+    summary = gym_paired.audit(tmp_path)
+    summary["comparisons"]["holdout"]["selected"]["deltas"] = [20, -3, -2, 0, 1]
+    results = gym_paired.seed_sensitivity(summary)
+    assert results["holdout"]["selected"] == {
+        "wins": 2, "losses": 2, "ties": 1, "minimum": -1, "maximum": 4.75,
+        "mean_delta_without_seed": {"11": -1, "13": 4.75, "17": 4.5, "19": 4, "23": 3.75},
+    }
+    assert results["challenge"]["selected"]["minimum"] == 1
+    summary["comparisons"]["holdout"]["selected"]["deltas"].pop()
+    with pytest.raises(ValueError, match="one paired"):
+        gym_paired.seed_sensitivity(summary)
+
+
+def test_three_step_dmc_spans_include_every_short_tail():
+    sampler = {"mode": "uniform-nstep", "gamma": .99, "horizon": 3}
+    plan = {"category": "dmc_state", "budget": 100_000, "sampler": sampler}
+    counts = {"1": 100, "2": 100, "3": 99_800}
+    gym_paired._check_replay_spans(plan, {"samples": {"span_counts": counts}})
+    for actual in ({"3": 100_000}, {"1": 50, "2": 150, "3": 99_800}, dict(counts, **{"1": 100.0}), None):
+        with pytest.raises(ValueError, match="span counts"):
+            gym_paired._check_replay_spans(plan, {"samples": {"span_counts": actual}})
+    for key, value in (("gamma", float("nan")), ("horizon", True), ("horizon", 0)):
+        with pytest.raises(ValueError, match="horizon or discount"):
+            gym_paired._check_replay_spans({**plan, "sampler": {**sampler, key: value}}, {})
+
+
 @pytest.mark.parametrize("field, value, reason", [
     ("actor_sha256", "0" * 64, "unregistered"),
     ("replayed_from", "control_last", "provenance"),
