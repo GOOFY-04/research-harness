@@ -312,6 +312,18 @@ def test_extra_aggregate_scores_are_bounded_and_never_include_records():
     assert not any(k in " ".join(lines) for k in ("truth", "per_root", "label_accuracy", "sensitive"))
 
 
+def test_only_registered_snowpack_channel_errors_reach_revisions():
+    channels = dict(temperature_K=.5, ice_mm=0, liquid_mm=False, thickness_m=-1,
+                    density_kg_m3=float("inf"), reference=33, trajectory=[.35])
+    layer = dict(score=5, channel_errors=channels)
+    item = dict(scorer_name="snowpack_process_score", score=9, max_score=100,
+                details=dict(state_all_layers=layer))
+    assert list(feedback._score_lines(item))[2:] == [
+        "state_all_layers.ice_mm: normalized error 0",
+        "state_all_layers.temperature_K: normalized error 0.5"]
+    assert len(list(feedback._score_lines(dict(item, scorer_name="other")))) == 2
+
+
 def test_scientific_aggregate_feedback_excludes_examples_and_labels():
     component = dict(scorer_name="numerical:relative_l2", score=75, max_score=100, details={
         "relative_l2": .04, "outlier_detection": {"precision": .9, "recall": 3, "examples": [1]},

@@ -203,6 +203,10 @@ python -m harness.benchmarks.asi_transfer "$SCORED_31415" "$RUN_42"
 
 若某道题的子项裁判不可用，默认核验会报错。需要查清已经生成的文件是否完整时，可在 `python -m harness.benchmarks.asi_transfer` 命令末尾加 `--report-incomplete`。程序仍会逐题检查任务集合、文件清单、镜像、收集方式和程序摘要。缺少有效评分的任务列在 `incomplete_public_tasks` 中，对应分数和满分字段均为 `null`。不能将这类记录按零分或满分纳入平均，也不能把其余任务的均值称作整组成绩。
 
+通过强制检查但评分未完成时，`public_components` 按上游顺序列出各项的序号、名称、可用状态和原始分值。同名项目分别保留。裁判不可用时，即使上游填了占位零分，记录中该项的 `score` 也为 `null`。含有失效子裁判的整项均作缺失处理。此列表用于排查问题，不能将可用项重新折算成总分。强制检查未通过时列表留空。
+
+对于评分完整的积雪任务，开发反馈还会报告各层厚度、密度、冰量、液态水量和温度的归一化误差。温度误差需要结合评分器的尺度解释。
+
 输出只含公开开发分数和本地记录，`seed42_score` 和供应商用量保持为空。文件摘要不能证明成绩的真实性、提示内容一致、首次作答、模型身份或参评资格。若任务要求不同文件或多文件程序，应按该任务的提交协议另行检查。
 
 ## 复核 ResearchGym 时间序列解释实验
@@ -377,3 +381,9 @@ python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
 该入口复核预先指定的种子、候选检查点的选择和评估记录绑定的权重摘要。它按训练种子重算末次及开发集所选两组权重的配对差，并统计实际执行的回合。同一个权重的重复回报必须与原记录一致。
 
 `--control-logs` 指向包含 `last/`、`selected/` 两套原始日志和权重的目录。启用后还会核对双方的权重文件、检查点时序以及原测试种子与新种子的独立性。只提供评估记录和冻结日志时可省略该参数，输出中的 `weight_files_verified` 会标明核验范围。
+
+### 多步回放
+
+每个并行环境单独创建一个 `harness.benchmarks.gym_returns.NStepReturns(horizon=3, gamma=0.99)`。每步调用 `add(state, action, reward, successor, terminated=terminated, truncated=truncated)`，把返回的所有样本放进回放缓冲区。更新目标为 `sample.reward + sample.discount * value(sample.successor)`，其中回报和折扣已按实际跨度计算。
+
+在回合边界使用重置前的最后观测。到达时间限制时返回剩下的短窗口并保留后续价值折扣，真正终止时将折扣置零。两个回合的奖励不会混入同一个目标。

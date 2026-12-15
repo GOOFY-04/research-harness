@@ -161,13 +161,18 @@ def _fraction(label, value):
             re.fullmatch(r"(?:[a-z]+_)*(?:precision|recall|accuracy|coverage|f1|auc|auprc)", label))
 
 
-def _score_lines(component):
-    if not all(_number(component[k]) for k in ("score", "max_score")):
-        raise ValueError("Invalid component scores")
-    name = component["scorer_name"]
+def _scorer_name(component):
+    name = component.get("scorer_name")
     if (not isinstance(name, str) or len(name) > 100
             or not re.fullmatch(r"[\w. -]+(?::[\w.-]+)?", name)):
         raise ValueError("Invalid scorer name")
+    return name
+
+
+def _score_lines(component):
+    if not all(_number(component[k]) for k in ("score", "max_score")):
+        raise ValueError("Invalid component scores")
+    name = _scorer_name(component)
     yield f"{name}: {component['score']} / {component['max_score']}"
     details = component.get("details")
     if not isinstance(details, dict):
@@ -179,6 +184,13 @@ def _score_lines(component):
             continue
         if isinstance(value, dict) and _number(value.get("score")):
             yield f"{label}: score {value['score']}"
+            if name == "snowpack_process_score" and label == "state_all_layers":
+                channels = value.get("channel_errors")
+                if isinstance(channels, dict):
+                    for channel in ("thickness_m", "density_kg_m3", "ice_mm", "liquid_mm", "temperature_K"):
+                        error = channels.get(channel)
+                        if _number(error) and error >= 0:
+                            yield f"{label}.{channel}: normalized error {error}"
             for metric, fraction in value.items():
                 if len(metric) <= 80 and _fraction(metric, fraction):
                     yield f"{label}.{metric}: fraction {fraction}"

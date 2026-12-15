@@ -5,7 +5,9 @@ import re
 from pathlib import Path
 
 from harness.benchmarks.asi_direct import verify_run
-from harness.benchmarks.feedback import _digest, _load, _scored
+from harness.benchmarks.feedback import (
+    _digest, _evaluator_failed, _load, _number, _scored, _scorer_name,
+)
 
 
 def _program(folder, task, instance, level):
@@ -53,6 +55,29 @@ def _check_tasks(folder, expected):
             raise ValueError("Require one matching prompt level per task")
 
 
+def _component_diagnostics(row):
+    """Preserve repeated scorer names, with no subtotal or inferred task score."""
+    if row.get("hard_gates_passed") is not True:
+        return []
+    components = row.get("score_results", [])
+    if not isinstance(components, list):
+        raise ValueError("Invalid component list")
+    diagnostics = []
+    for index, item in enumerate(components):
+        if not isinstance(item, dict):
+            raise ValueError("Invalid score component")
+        maximum, score = item.get("max_score"), item.get("score")
+        available = not _evaluator_failed(item)
+        if (not _number(maximum) or maximum <= 0
+                or ((available or score is not None) and
+                    (not _number(score) or not 0 <= score <= maximum))):
+            raise ValueError("Invalid component scores")
+        diagnostics.append({"index": index, "scorer_name": _scorer_name(item),
+                            "available": available, "score": score if available else None,
+                            "max_score": maximum})
+    return diagnostics
+
+
 def audit_transfer(public, candidate, *, report_incomplete=False):
     """Compare both programs and output inventories without inferring a seed42 score.
 
@@ -98,6 +123,8 @@ def audit_transfer(public, candidate, *, report_incomplete=False):
                       "program": name, "program_sha256": before[name][1], "file_count": len(after),
                       "public_score": None if task in incomplete else row["final_score"],
                       "public_max": None if task in incomplete else row["max_score"]})
+        if task in incomplete:
+            pairs[-1]["public_components"] = _component_diagnostics(row)
     return {"official": False, "provider_usage": None, "seed42_score": None,
             **({"incomplete_public_tasks": sorted(incomplete)} if report_incomplete else {}),
             "public_report_sha256": _digest(report), "pairs": pairs}

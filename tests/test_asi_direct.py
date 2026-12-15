@@ -284,6 +284,40 @@ def test_transfer_rejects_unmatched_figure_extension(tmp_path):
         asi_transfer.audit_transfer(a, b)
 
 
+def test_partial_diagnostics_keep_duplicate_names_and_distinguish_missing_from_zero(tmp_path):
+    a, b = tmp_path / "public", tmp_path / "next"
+    write_run(a, 31415)
+    write_run(b, 42)
+    path = a / "local_score_seed31415.json"
+    report = json.loads(path.read_text())
+    row, = report["results"]
+    judge = dict(scorer_name="multimodal:judge", score=0, max_score=10, passed=False)
+    row.update(hard_gates_passed=True, score_results=[
+        dict(judge, details={"reference": "private"}),
+        dict(judge, details={"parts": [{"evaluator_unavailable": True}]}),
+        dict(judge, scorer_internal_error=True, score=8),
+    ])
+    path.write_text(json.dumps(report))
+    result = asi_transfer.audit_transfer(a, b, report_incomplete=True)
+    pair, = result["pairs"]
+    assert pair["public_score"] is pair["public_max"] is None
+    assert pair["public_components"] == [
+        dict(index=i, scorer_name="multimodal:judge", available=i == 0,
+             score=0 if i == 0 else None, max_score=10) for i in range(3)]
+    assert "private" not in json.dumps(result)
+    assert asi_transfer._component_diagnostics(dict(row, hard_gates_passed=False)) == []
+
+
+@pytest.mark.parametrize("change", [
+    {"score": True}, {"score": None}, {"score": -1}, {"score": 11}, {"max_score": 0},
+    {"score": float("nan")}, {"max_score": float("inf")}, {"scorer_name": "x\ny"},
+])
+def test_component_diagnostics_validate_inputs(change):
+    item = {"scorer_name": "numerical:relative_l2", "score": 0, "max_score": 10, **change}
+    with pytest.raises(ValueError):
+        asi_transfer._component_diagnostics(dict(hard_gates_passed=True, score_results=[item]))
+
+
 def test_incomplete_judge_still_requires_exact_transfer(tmp_path):
     a, b = tmp_path / "public", tmp_path / "next"
     write_run(a, 31415)
