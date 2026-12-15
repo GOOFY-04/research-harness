@@ -464,3 +464,17 @@ for step, field in evolve(initial_state, temperature, seed, [10, 100, 1000]):
 ```
 
 界面密度是自旋相反的相邻格点对所占比例。功率谱保留零频，按半径四舍五入分组。各组均值乘以对应模式数后求和应等于格点总数。连通相关函数去掉零频并归一化，完全一致的自旋场没有涨落，返回全零。温度涨落、有限尺寸与饱和会改变尺度估计，拟合生长指数时需要记录采用的尺度定义和时间区间。理论背景可参考 [Bray 关于相序动力学的综述](https://arxiv.org/abs/cond-mat/9501089)。
+
+## 二维涡量输运
+
+`harness.benchmarks.vortex.simulate` 接受单位正方形上交错网格的两组速度，形状为 `(n+1, n)` 和 `(n, n+1)`。先把初值投影为满足无穿透边界的无散度场，再输出第零帧。诊断量使用单元中心速度计算，边界处的差分将数组下标限制在有效范围内。
+
+```python
+from harness.benchmarks.vortex import simulate
+
+curls, energy = simulate(u, v, frames=12, frame_dt=0.1, cfl=1.5, snapshots=(0, 6, 12))
+```
+
+输出分别为三张涡量场和包含初始值在内的 13 个动能值。时间表应来自当前实例的公开题面。采用 [Wang 等人的涡粒子流映射方法](https://arxiv.org/abs/2505.21946)，每个单元配置 16 个粒子，每个子步重新初始化。流函数用离散正弦变换求解，回溯半步和推进粒子及逆映射梯度均使用四阶 Runge–Kutta 方法。该实现限于二维无黏流体和固定边界。
+
+使用 ASI-Bench 公开评分器时，如果 `task_eval.yaml` 中的形状依赖 `grid_size` 或 `n_frames`，应在运行前将对应的公开 `instance_meta.json` 放在框架的实例目录，和 `data/` 同级。上游运行器会把参数写入结果。若初次运行已经写入空参数，补齐元数据后应从原程序重新运行。模型工作区只需要题面和输入数据。
