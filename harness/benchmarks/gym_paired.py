@@ -46,6 +46,11 @@ def _check_replay_spans(plan, frozen):
     if (type(horizon) is not int or horizon < 1 or type(gamma) not in (float, int)
             or not 0 <= gamma <= 1):
         raise ValueError("Invalid registered replay horizon or discount")
+    if "control_horizon" in plan and (
+        type(frozen.get("horizon")) is not int or frozen["horizon"] != horizon
+        or type(frozen.get("gamma")) not in (int, float) or frozen["gamma"] != gamma
+    ):
+        raise ValueError("Frozen replay horizon or discount differs from registration")
     duration = DMC_CONTROL["episode_limit"]
     episodes, remaining = divmod(plan["budget"], duration)
     if remaining:
@@ -141,6 +146,12 @@ def _check_frozen_control(plan, root):
             raise ValueError(f"Control and candidate disagree on {field}")
     if "control_source_sha256" in plan and plan["control_source_sha256"] != parent.get("source_sha256"):
         raise ValueError("Control training source does not match the parent protocol")
+    if "control_horizon" in plan:
+        sampler = plan["sampler"]
+        expected = {"mode": "uniform-nstep", "horizon": plan["control_horizon"], "gamma": sampler.get("gamma")}
+        if (type(plan["control_horizon"]) is not int or plan["control_horizon"] < 1
+                or sampler["mode"] != "uniform-nstep" or parent["sampler"] != expected):
+            raise ValueError("Control replay horizon or discount differs from registration")
     previous = set(parent["holdout_seeds"] + parent["challenge_seeds"])
     if previous.intersection(plan["holdout_seeds"] + plan["challenge_seeds"]):
         raise ValueError("New evaluation overlaps the frozen control's previous test cohort")
@@ -252,10 +263,37 @@ def _run(folder, plan, plan_sha, seed, control_rounds):
             "steps_executed": physical_steps}
 
 
-def audit(folder, *, control_logs=None):
+def check_exclusions(plan, protocols):
+    """Verify all registered earlier evaluation cohorts against the new one."""
+    fields = ("excluded_plan_sha256", "additional_exclusion_sha256")
+    expected = [plan[name] for name in fields if name in plan]
+    if (not expected or any(not _valid_hash(key) for key in expected)
+            or len(expected) != len(set(expected))):
+        raise ValueError("Expected distinct registered exclusion digests")
+    pending = set(expected)
+    used = set(plan["holdout_seeds"] + plan["challenge_seeds"])
+    for path in protocols:
+        previous, digest = _read(path)
+        if digest not in pending:
+            raise ValueError("Unknown or repeated exclusion protocol")
+        pending.remove(digest)
+        _cohort(previous)
+        if any(previous[field] != plan[field] for field in (*SIMULATOR, "category")):
+            raise ValueError("Exclusion protocol is for another environment")
+        if used.intersection(previous["holdout_seeds"] + previous["challenge_seeds"]):
+            raise ValueError("New evaluation overlaps an excluded test cohort")
+    if pending:
+        raise ValueError("Missing exclusion protocol")
+    return expected
+
+
+def audit(folder, *, control_logs=None, excluded_plans=None):
     """Recompute paired seed differences from raw episodes and check frozen policy provenance."""
     plan, plan_sha = _read(folder / "protocol.json")
     seeds = _cohort(plan)
+    extra = {}
+    if excluded_plans is not None:
+        extra["verified_exclusions"] = check_exclusions(plan, excluded_plans)
     checkpoints = _check_control(plan, control_logs) if control_logs is not None else None
     runs = [_run(folder, plan, plan_sha, seed, checkpoints) for seed in seeds]
     comparisons = {}
@@ -270,7 +308,7 @@ def audit(folder, *, control_logs=None):
                 "mean_delta": fmean(differences), "sample_std_delta": stdev(differences),
                 "deltas": differences,
             }
-    return {"official": False, "environment": plan["environment"], "plan_sha256": plan_sha,
+    return {**extra, "official": False, "environment": plan["environment"], "plan_sha256": plan_sha,
             "training_seeds": seeds, "comparisons": comparisons, "runs": runs,
             "weight_files_verified": control_logs is not None,
             "episodes_executed": sum(row["episodes_executed"] for row in runs),
@@ -305,9 +343,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="directory with the protocol, policy logs and episode results")
     parser.add_argument("--control-logs", type=Path, help="check both methods' weights and original control logs")
+    parser.add_argument("--exclude-plan", type=Path, action="append",
+                        help="audit every registered earlier protocol file, once each")
     parser.add_argument("--sensitivity", action="store_true", help="recompute paired means omitting each training seed")
     args = parser.parse_args()
-    summary = audit(args.folder, control_logs=args.control_logs)
+    summary = audit(args.folder, control_logs=args.control_logs, excluded_plans=args.exclude_plan)
     if args.sensitivity:
         summary["seed_sensitivity"] = seed_sensitivity(summary)
     print(json.dumps(summary, indent=2, allow_nan=False))

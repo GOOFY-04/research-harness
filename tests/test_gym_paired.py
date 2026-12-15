@@ -188,3 +188,37 @@ def test_paired_heldout_audit_checks_each_replayed_policy(tmp_path, field, value
     _write(path, report)
     with pytest.raises(ValueError, match=reason):
         gym_paired.audit(tmp_path)
+
+
+def test_exclusions_verify_every_digest_and_evaluation_cohort(tmp_path):
+    _paired_runs(tmp_path)
+    plan = json.loads((tmp_path / "protocol.json").read_bytes())
+    earlier = [tmp_path / name for name in ("one.json", "two.json")]
+    first = {**plan, "holdout_seeds": [50], "challenge_seeds": [51]}
+    second = {**plan, "holdout_seeds": [52], "challenge_seeds": [53]}
+    plan["excluded_plan_sha256"] = _write(earlier[0], first)
+    plan["additional_exclusion_sha256"] = _write(earlier[1], second)
+    assert gym_paired.check_exclusions(plan, earlier[::-1]) == [
+        plan["excluded_plan_sha256"], plan["additional_exclusion_sha256"]
+    ]
+    with pytest.raises(ValueError, match="Missing"):
+        gym_paired.check_exclusions(plan, earlier[:1])
+    with pytest.raises(ValueError, match="repeated"):
+        gym_paired.check_exclusions(plan, [earlier[1]] * 2)
+    plan["challenge_seeds"] = [50]
+    with pytest.raises(ValueError, match="overlaps"):
+        gym_paired.check_exclusions(plan, earlier)
+    _write(earlier[0], {**first, "holdout_seeds": [60]})
+    with pytest.raises(ValueError, match="Unknown"):
+        gym_paired.check_exclusions(plan, earlier)
+
+
+@pytest.mark.parametrize("change", [{"gamma": .995}, {"horizon": 3}, {"horizon": 5.0}])
+def test_horizon_contrast_checks_frozen_sampler(change):
+    plan = {"category": "dmc_state", "budget": 100_000, "control_horizon": 3,
+            "sampler": {"mode": "uniform-nstep", "horizon": 5, "gamma": .99}}
+    spans = {"1": 100, "2": 100, "3": 100, "4": 100, "5": 99_600}
+    log = {"samples": {"span_counts": spans}, "horizon": 5, "gamma": .99}
+    gym_paired._check_replay_spans(plan, log)
+    with pytest.raises(ValueError, match="Frozen replay"):
+        gym_paired._check_replay_spans(plan, {**log, **change})

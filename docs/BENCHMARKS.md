@@ -555,3 +555,9 @@ assert check_certificate(statement, certificate) == 2
 公开评分契约指定 `runtime: task` 时，先在沙箱外用上游 `TaskEnvironmentManager.ensure_env` 为该题的原始依赖声明建立专用环境。用评分进程解析符号链接后的同一 Python、同一上游检出和受信任的 wheel 缓存。保留上游返回的十六位缓存键。在上游检出中建立同名空目录 `.ai4sci-bench/task-envs/<key>`，然后给 `python -m harness.benchmarks.asi_score` 增加 `--task-env /path/to/cache/<key>`。
 
 命令会核对环境清单中的键，只把这个环境只读挂入已有位置。网络仍禁用，评分器自行检查是否命中它要求的运行环境。缓存键只用于定位，不能证明包来源。请只用自己从可信依赖构建的环境。不要使用参评程序提供的解释器或安装目录。
+
+### 跨轮次检查 ResearchGym 的测试种子
+
+`gym_paired` 的 `--exclude-plan` 可重复传入，每次给出此前实验的一个 `protocol.json` 文件。使用该选项时，必须提供本轮方案登记的全部排除文件。审计会校验摘要、模拟器与测试种子，拒绝缺失、重复、篡改及跨组重叠。输出中的 `verified_exclusions` 列出核对过的摘要。训练种子与开发种子在配对实验中保持相同。
+
+若方案登记了 `control_horizon`，审计还会检查候选训练日志的实际回报步长与折扣因子。加上 `--control-logs` 后会核对历史对照方案的步长、折扣、训练日志和权重。训练更新数、采样总数与截断时各长度的样本数分别核对。
