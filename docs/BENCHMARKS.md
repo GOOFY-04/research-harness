@@ -411,7 +411,7 @@ python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
 
 对于固定回合长度的 DMC 状态任务，在协议的 `sampler` 中登记 `mode="uniform-nstep"`、`horizon` 和 `gamma`，在冻结记录的 `samples.span_counts` 中按跨度记录样本数。核验器会结合交互预算与回合长度检查窗口数量。三步回放在每个 1,000 步的回合中应产生 998 个三步窗口和各一个一步、两步窗口。
 
-### 白矮星结构反演
+## 白矮星结构反演
 
 `harness.benchmarks.compact_star.ColdSequence` 用 NumPy 和 SciPy 积分[零温简并气体的球对称平衡方程](https://link.springer.com/article/10.1007/s13538-025-01841-7)。它假设恒星无自转，用两个独立标度拟合质量和长度，不处理高温或相对论性引力。所有半径与剖面来自同一条稳定支。
 
@@ -426,7 +426,7 @@ density, enclosed = stars.predict(profile_masses[:, None] / limit, radial_grid[N
 
 观测矩阵每行依次是质量、半径和两项标准差。剖面矩阵每行依次是质量、相对半径、相对中心密度、包围质量占比及后两项的标准差。缺失的观测通道填 `NaN`。默认 `weight=1`，增大它会提高剖面残差的权重。通过公开开发集调整过的权重须另行验证。评分反馈只传入两项汇总误差和四项得分比例，不传参考半径或逐星标签。
 
-### 随机顺序格点模拟
+## 随机顺序格点模拟
 
 `harness.benchmarks.lattice.simulate` 支持周期边界、全活跃初态、左右不对称和奇偶调制。每轮对长度为 L 的链有放回地访问 L 次，每次访问立即更新。返回数组沿四个维度分别索引系统大小、控制参数、重复实验和时间。
 
@@ -439,3 +439,13 @@ survival = (traces > 0).mean(axis=2)
 ```
 
 `independent_streams=True` 给每次重复实验分配独立的 NumPy 子随机流。`paired=True` 让不同控制参数共用同一组随机访问和抽样。计算不确定性时应重采样整条配对轨迹。对小尺寸系统应报告吸收状态比例，若大系统仍未达到观察所需的衰减水平，不能仅凭一次斜率拟合判断普适类。
+
+## 保留实验坐标的原始精度
+
+某些光谱评分器按波长做精确连接。将原始 CSV 的波长列读为字符串，传入 `harness.benchmarks.decimal_grid.DecimalGrid.from_labels`。在 `grid.values` 上计算光谱，按相同顺序写出 `grid.labels`。再用字符串模式读回每个样品和偏振方向的结果，调用 `grid.check(labels)`。如果不同的十进制值会映射到同一个浮点数，构造时就会报错。
+
+## 岩心流动阻力的跨浓度预测
+
+`harness.benchmarks.flow_transfer.transfer_excess` 在对数通量轴上拟合相邻浓度的实测曲线。低通量端根据体相超额黏度的比值缩放，高通量端根据浓度比缩放。参数 `gate` 为每个目标通量上物理模型给出的激活程度，范围是 0 到 1。函数在对数阻力空间给实测曲线 75% 的权重，给物理模型 25%。
+
+选择方法时分别执行整浓度留出和低浓度向高浓度外推。每折的物理参数只在可见组上拟合，整条曲线从训练数据中移除。验证浓度以内的表现无法保证更高浓度下的准确度。
