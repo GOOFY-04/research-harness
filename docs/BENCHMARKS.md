@@ -535,3 +535,17 @@ value, gradient, hessian = potential.evaluate(position)
 `planar_fronts.recover(t, x, y, u)` 从强度分布的间隙区分分段常值状态，用各样本所属区间约束边界位置。可行集有界且非空时取其几何中心。默认拟合共享的 Burgers 通量系数，`coupled=False` 允许各条边界独立移动。`slice_fronts` 在给定时刻返回按 y、x 排列的场和物理坐标上的边界点、单位法向及有符号速度。
 
 适用范围是相互平行、尚未碰撞的平直间断，且从高值指向低值的法向具有正的 x 分量。平行边界只能确定通量系数在法向上的投影，默认采用最小范数解，投影与单位系数相容时优先使用单位系数。不能根据拟合残差断言两个方向的系数均已被独立识别。
+
+### 几何坐标证书
+
+可选依赖为 SymPy 1.14。对 ResearchClawBench 形式的几何构造，`certify` 生成有理参数坐标并化简目标式。`check_certificate` 从坐标表达式重新验证原始题面的每条构造约束和目标。用法如下。
+
+```python
+from harness.benchmarks.geometry import certify, check_certificate
+
+statement = "a b c = triangle a b c; h = orthocenter h a b c ? perp a h b c"
+certificate = certify(statement)
+assert check_certificate(statement, certificate) == 2
+```
+
+以垂心为例，构造器用三顶点坐标和减去两倍外心坐标，检查器另算两条高的点积。验证使用精确有理函数，并拒绝重合点和不支持的表达式。结论限于给定参数族中分母非零、构造有定义的情形。当前没有证明参数化覆盖所有根、内外角分支或退化情形。只统计证书数，不能把它直接当作完整定理证明数。
