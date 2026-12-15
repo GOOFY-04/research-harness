@@ -447,10 +447,11 @@ def _missing_image_trial(folder, points, *, name="multimodal:vlm_judge", missing
     path.write_text(json.dumps(report))
 
 
-def test_missing_image_judge_is_opt_in_and_never_becomes_a_total(tmp_path):
+@pytest.mark.parametrize("judge", ["multimodal:vlm_judge", "llm_judge"])
+def test_missing_judge_is_opt_in_and_never_becomes_a_total(tmp_path, judge):
     a, b, transfer = (tmp_path / name for name in "abt")
-    _missing_image_trial(a, 0)
-    _missing_image_trial(b, 84)
+    _missing_image_trial(a, 0, name=judge)
+    _missing_image_trial(b, 84, name=judge)
     runs = [("a", a), ("b", b)]
     with pytest.raises(ValueError, match="complete"):
         asi_trials.select(runs)
@@ -467,7 +468,7 @@ def test_missing_image_judge_is_opt_in_and_never_becomes_a_total(tmp_path):
         asi_trials.verify(record, runs, transfer)
 
 
-@pytest.mark.parametrize("case", ["mixed", "position", "numeric", "gates", "scale", "failure"])
+@pytest.mark.parametrize("case", ["mixed", "position", "numeric", "gates", "scale", "failure", "judge", "other"])
 def test_missing_judge_rejects_mismatched_evidence(tmp_path, case):
     a, b = tmp_path / "a", tmp_path / "b"
     _missing_image_trial(a, 0)
@@ -482,8 +483,17 @@ def test_missing_judge_rejects_mismatched_evidence(tmp_path, case):
             row["soft_gate_failures"] = 1
         if case == "scale":
             row["score_divisor"] = 2
+        if case in ("judge", "other"):
+            row["score_results"][1]["scorer_name"] = "llm_judge" if case == "judge" else "other_judge"
         if case == "failure":
             row["score_results"][1]["details"] = {"scorer_internal_error": True}
         path.write_text(json.dumps(report))
     with pytest.raises(ValueError):
         asi_trials.select([("a", a), ("b", b)], allow_missing_judge=True)
+
+
+def test_unknown_judge_kind_never_counts_as_an_outage(tmp_path):
+    run = tmp_path / "unknown"
+    _missing_image_trial(run, 88, name="unknown_judge")
+    with pytest.raises(ValueError, match="explicitly unavailable"):
+        asi_trials.select([("test", run)], allow_missing_judge=True)

@@ -23,7 +23,7 @@ def _local(root, name, *, directory=False):
 
 
 def _missing_judge(row, components, divisor):
-    """Compare raw available points only when the sole gap is an unavailable image judge."""
+    """Compare raw available points only when all missing components are unavailable judges."""
     missing = [item["index"] for item in components if not item["available"]]
     available = [item for item in components if item["available"]]
     if (not missing or not available or row.get("evaluation_status") != "evaluation_invalid"
@@ -31,12 +31,13 @@ def _missing_judge(row, components, divisor):
             or row.get("soft_gate_failures") != 0 or feedback._evaluator_failed(row.get("gate_results"))
             or not feedback._number(row.get("max_score")) or row["max_score"] <= 0
             or not math.isclose(sum(item["max_score"] for item in components), row["max_score"] * divisor)):
-        raise ValueError("Incomplete trial is not a comparable image-judge outage")
+        raise ValueError("Incomplete trial is not a comparable judge outage")
     for index in missing:
         details = row["score_results"][index].get("details")
-        if (components[index]["scorer_name"] != "multimodal:vlm_judge" or not isinstance(details, dict)
+        if (components[index]["scorer_name"] not in {"multimodal:vlm_judge", "llm_judge"}
+                or not isinstance(details, dict)
                 or details.get("evaluator_unavailable") is not True):
-            raise ValueError("Only explicitly unavailable multimodal judges may be omitted")
+            raise ValueError("Only explicitly unavailable image or text judges may be omitted")
     return missing, {"available_points": sum(item["score"] for item in available),
                      "available_max": sum(item["max_score"] for item in available)}
 
@@ -141,7 +142,7 @@ def main():
     parser.add_argument("--trial", action="append", required=True, nargs=2, metavar=("LABEL", "RUN"))
     parser.add_argument("--transfer", type=Path, help="Unscored seed42 run using the selected program")
     parser.add_argument("--allow-missing-judge", action="store_true",
-                        help="allow matching unavailable image judges and withhold public totals")
+                        help="allow matching unavailable image or text judges and withhold public totals")
     args = parser.parse_args()
     if args.transfer is None:
         result = select(args.trial, allow_missing_judge=args.allow_missing_judge)
