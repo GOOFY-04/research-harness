@@ -61,6 +61,60 @@ def test_paired_heldout_audit_counts_only_distinct_actors(tmp_path):
     assert report["steps_executed"] == 45_000
 
 
+def _previous_candidate(folder):
+    _paired_runs(folder)
+    file = folder / "protocol.json"
+    plan = json.loads(file.read_bytes())
+    child = {**plan, "holdout_seeds": [53, 59], "challenge_seeds": [61],
+             "control_format": "frozen-candidate",
+             "control_plan_sha256": hashlib.sha256(file.read_bytes()).hexdigest(), "control": {}}
+    for seed in plan["training_seeds"]:
+        directory = folder / "training" / str(seed)
+        frozen = json.loads((directory / "frozen.json").read_bytes())
+        for point, entry in frozen["policies"].items():
+            actor = f"actor-{seed}".encode()
+            (directory / f"{point}.pt").write_bytes(actor)
+            entry["actor_sha256"] = hashlib.sha256(actor).hexdigest()
+        digest = _write(directory / "frozen.json", frozen)
+        child["control"][str(seed)] = {
+            point: {**row, "log_sha256": digest} for point, row in frozen["policies"].items()
+        }
+    return child
+
+
+def test_prior_candidate_as_control_verifies_both_weight_files_and_logs(tmp_path):
+    child = _previous_candidate(tmp_path)
+    assert gym_paired._check_control(child, tmp_path) == [(50_000, (28, 29)), (100_000, (28, 29))]
+    child["control"]["17"]["selected"]["log_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="Unregistered frozen control"):
+        gym_paired._check_control(child, tmp_path)
+    (tmp_path / "training/11/last.pt").write_bytes(b"substitute")
+    with pytest.raises(ValueError, match="weight digest"):
+        gym_paired._check_control(child, tmp_path)
+
+
+@pytest.mark.parametrize("field, value, reason", [
+    ("holdout_seeds", [41], "overlaps"), ("challenge_seeds", [31], "overlaps"),
+    ("control_plan_sha256", "0" * 64, "protocol"), ("development_seeds", [29, 28], "development"),
+    ("model_sha256", "5" * 64, "model_sha256"), ("control_format", "unknown", "format"),
+])
+def test_prior_candidate_rejects_drift_and_leakage(tmp_path, field, value, reason):
+    child = _previous_candidate(tmp_path)
+    with pytest.raises(ValueError, match=reason):
+        gym_paired._check_control({**child, field: value}, tmp_path)
+
+
+def test_registered_learner_settings_must_match_each_seed(tmp_path):
+    _paired_runs(tmp_path)
+    plan = json.loads((tmp_path / "protocol.json").read_bytes())
+    log = json.loads((tmp_path / "training/11/frozen.json").read_bytes())
+    for field, expected, changed in (("critic_width", 1024, 512), ("updates_per_step", 1, True)):
+        plan[field] = log[field] = expected
+        gym_paired.candidate_endpoints(plan, log["plan_sha256"], 11, log)
+        with pytest.raises(ValueError, match=field):
+            gym_paired.candidate_endpoints(plan, log["plan_sha256"], 11, {**log, field: changed})
+
+
 def test_sensitivity_omits_entire_seed_pairs_and_keeps_zeros(tmp_path):
     _paired_runs(tmp_path)
     summary = gym_paired.audit(tmp_path)

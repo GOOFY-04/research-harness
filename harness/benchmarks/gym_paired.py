@@ -67,6 +67,10 @@ def candidate_endpoints(plan, plan_sha, seed, frozen):
         or frozen["mode"] != plan["sampler"]["mode"]
     ):
         raise ValueError(f"Candidate log disagrees with the registered plan for training seed {seed}")
+    for field in ("critic_width", "updates_per_step"):
+        if field in plan and (type(plan[field]) is not int or plan[field] < 1
+                              or type(frozen.get(field)) is not int or frozen[field] != plan[field]):
+            raise ValueError(f"Candidate {field} differs from its registration")
     _check_replay_spans(plan, frozen)
     rounds = frozen["rounds"]
     best = select_development_checkpoint(rounds)
@@ -98,7 +102,45 @@ def _cohort(plan):
     return training
 
 
+def _check_frozen_control(plan, root):
+    """Use an earlier candidate as a control without translating its training logs."""
+    parent, parent_sha = _read(root / "protocol.json")
+    if parent_sha != plan.get("control_plan_sha256"):
+        raise ValueError("The frozen control protocol differs from its registration")
+    _cohort(parent)
+    for field in (*SIMULATOR, "category", "budget", "training_seeds", "development_seeds"):
+        if plan[field] != parent[field]:
+            raise ValueError(f"Control and candidate disagree on {field}")
+    if "control_source_sha256" in plan and plan["control_source_sha256"] != parent.get("source_sha256"):
+        raise ValueError("Control training source does not match the parent protocol")
+    previous = set(parent["holdout_seeds"] + parent["challenge_seeds"])
+    if previous.intersection(plan["holdout_seeds"] + plan["challenge_seeds"]):
+        raise ValueError("New evaluation overlaps the frozen control's previous test cohort")
+    schedule = None
+    for seed in plan["training_seeds"]:
+        folder = root / "training" / str(seed)
+        frozen, log_sha = _read(folder / "frozen.json")
+        policies = candidate_endpoints(parent, parent_sha, seed, frozen)
+        rounds = [(row["step"], tuple(row["eval_seeds"])) for row in frozen["rounds"]]
+        if schedule is not None and rounds != schedule:
+            raise ValueError("Frozen control checkpoint schedules differ across seeds")
+        schedule = rounds
+        for point in ENDPOINTS:
+            spec = plan["control"][str(seed)][point]
+            if (log_sha != spec["log_sha256"]
+                    or any(spec[key] != policies[point][key] for key in ("step", "actor_sha256"))):
+                raise ValueError(f"Unregistered frozen control {point} for seed {seed}")
+            digest = hashlib.sha256((folder / f"{point}.pt").read_bytes()).hexdigest()
+            if digest != spec["actor_sha256"]:
+                raise ValueError(f"Control {point} weight digest changed for seed {seed}")
+    return schedule
+
+
 def _check_control(plan, root):
+    if plan.get("control_format") == "frozen-candidate":
+        return _check_frozen_control(plan, root)
+    if "control_format" in plan:
+        raise ValueError("Unknown control log format")
     logs = [[root / point / f"{seed}.json" for seed in plan["training_seeds"]] for point in ENDPOINTS]
     previous = compare_checkpoints(*logs)
     design = previous["baseline"]["design"]

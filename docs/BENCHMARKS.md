@@ -401,6 +401,8 @@ python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
 
 加上 `--sensitivity` 可按训练种子统计胜、平、负的次数，并逐一省略一对同种子的结果，重算其余种子的平均差值。若最小值和最大值跨过零，单个训练种子的结果就足以改变平均差值的方向。这项检查只能说明结果对所选种子的敏感性。
 
+如果采用上轮实验冻结的候选作为新对照，在新协议中登记 `control_format="frozen-candidate"` 和 `control_plan_sha256`。每个训练种子在 `control` 下的 `last`、`selected` 项都要记录步数、权重摘要和上轮同一份 `frozen.json` 的摘要。将 `--control-logs` 指向上轮实验目录。核验器会重算上轮的检查点选择，读取两轮权重，检查训练种子与开发集是否一致，拒绝重复使用上轮任一评估种子。若新协议指定了 `critic_width` 或 `updates_per_step`，每个候选的冻结日志也必须记录相同的正整数。
+
 ### 多步回放
 
 每个并行环境单独创建一个 `harness.benchmarks.gym_returns.NStepReturns(horizon=3, gamma=0.99)`。每步调用 `add(state, action, reward, successor, terminated=terminated, truncated=truncated)`，把返回的所有样本放进回放缓冲区。更新目标为 `sample.reward + sample.discount * value(sample.successor)`，其中回报和折扣已按实际跨度计算。
