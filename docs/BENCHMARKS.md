@@ -637,3 +637,9 @@ assert check_certificate(statement, certificate) == 2
 `harness.benchmarks.continuum_field` 对规则三维网格使用七点有限体积矩阵，面系数取调和平均。边界电势固定为零。源的分配和场值的读取共用三线性权重，均匀介质的真空场用一型离散正弦变换求解。非线性分支按给定温度把电势无量纲化，对双曲正弦的输入限幅到正负 8，用阻尼牛顿迭代检查残差。高场下的限幅是数值近似。
 
 `masks` 用网格单位的位置和物理单位的半径、间距重建体素边界。`born_radii` 在有符号距离绝对值不超过 1.5 倍间距的双侧带内查找最近点，半径以输入值为下限。两个近似参数经公开开发试验选择，换用新分辨率时应重新检查。依赖 NumPy 和 SciPy，建议在独立本地求解进程中将 BLAS 线程数设为 1。测试核对离散算子的正定性、源和读取的对偶性、均匀场抵消、非线性响应的符号对称性及界面带边界。
+
+### 水二聚体相互作用能
+
+`water_dimer.decompose` 对两个有序的 O、H、H 片段使用相同的二聚体基组和单体虚中心。计算单体间静电能后，将非正交占据轨道反对称化得到冻结行列式，取其与静电项之差估计交换排斥。二聚体的 Hartree–Fock 弛豫能估计诱导项，色散使用两组单体的独立粒子二阶响应。[SAPT 术语与分量](https://psicode.org/psi4manual/master/sapt.html)给出了更完整的展开。本近似没有显式计算所有交换修正，四项之和不应称作严格的 SAPT0 能量。
+
+基组按 [Basis Set Exchange 的日历规则](https://molssi-bse.github.io/basis_set_exchange/calendarization.html)从 aug-cc-pVDZ 构建 jun-cc-pVDZ。氢原子使用 cc-pVDZ，氧原子去掉最弥散的一层 d 函数。输入位置单位为埃，输出按静电、交换、诱导和色散排列，单位为 kcal/mol。需要 PySCF 和 NumPy。
