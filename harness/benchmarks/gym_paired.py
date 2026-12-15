@@ -1,0 +1,196 @@
+"""Audit paired ResearchGym policies on evaluation seeds held out from training and selection."""
+
+import argparse
+import hashlib
+import json
+from itertools import chain
+from pathlib import Path
+from statistics import fmean, stdev
+
+from .gym_replay import (
+    BUDGET, DMC_CONTROL, NATIVE_EXPERIMENTS, SHA256, _mean, compare_checkpoints, select_development_checkpoint,
+)
+
+ENDPOINTS = ("last", "selected")
+PHASES = ("holdout", "challenge")
+POLICIES = tuple(f"{arm}_{point}" for arm in ("control", "candidate") for point in ENDPOINTS)
+SIMULATOR = ("environment", "mujoco", "engine_sha256", "model_sha256")
+
+
+def _valid_hash(value):
+    return isinstance(value, str) and SHA256.fullmatch(value) is not None
+
+
+def _read(path):
+    raw = path.read_bytes()
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+
+
+def _endpoints(spec, budget):
+    last, selected = (spec[label] for label in ENDPOINTS)
+    if (
+        any(type(row["step"]) is not int or not _valid_hash(row["actor_sha256"]) for row in (last, selected))
+        or last["step"] != budget
+        or not 0 < selected["step"] <= budget
+    ):
+        raise ValueError("Expected frozen last and selected actor digests at valid steps")
+    return spec
+
+
+def candidate_endpoints(plan, plan_sha, seed, frozen):
+    """Verify that the recorded candidate selection follows its fixed development cohort."""
+    if (
+        frozen["plan_sha256"] != plan_sha or type(frozen["seed"]) is not int or frozen["seed"] != seed
+        or frozen["environment"] != plan["environment"] or frozen["budget"] != plan["budget"]
+        or frozen["mode"] != plan["sampler"]["mode"]
+    ):
+        raise ValueError(f"Candidate log disagrees with the registered plan for training seed {seed}")
+    rounds = frozen["rounds"]
+    best = select_development_checkpoint(rounds)
+    if rounds[-1]["step"] != plan["budget"] or best["development_seeds"] != plan["development_seeds"]:
+        raise ValueError("Candidate did not complete the budget with its registered development seeds")
+    endpoints = _endpoints(frozen["policies"], plan["budget"])
+    if any(endpoints["selected"][key] != value for key, value in best.items()):
+        raise ValueError("Candidate selection disagrees with development episode returns")
+    return endpoints
+
+
+def _cohort(plan):
+    category = plan["category"]
+    expected = NATIVE_EXPERIMENTS.get((category, plan["environment"]))
+    training = plan["training_seeds"]
+    groups = [training, plan["development_seeds"], *(plan[f"{phase}_seeds"] for phase in PHASES)]
+    if (
+        plan["official"] is not False or plan["budget"] != BUDGET
+        or expected != (plan["mujoco"], len(training))
+        or any(not group for group in groups)
+        or not all(_valid_hash(plan[field]) for field in ("engine_sha256", "model_sha256"))
+    ):
+        raise ValueError("Expected a complete registered local ResearchGym experiment")
+    seeds = tuple(chain.from_iterable(groups))
+    if any(type(seed) is not int or seed < 0 for seed in seeds) or len(set(seeds)) != len(seeds):
+        raise ValueError("Training, development, holdout and challenge seeds must be distinct")
+    if set(plan["control"]) != {str(seed) for seed in training}:
+        raise ValueError("Control and candidate training seed cohorts disagree")
+    return training
+
+
+def _check_control(plan, root):
+    logs = [[root / point / f"{seed}.json" for seed in plan["training_seeds"]] for point in ENDPOINTS]
+    previous = compare_checkpoints(*logs)
+    design = previous["baseline"]["design"]
+    if any(design["protocol"][key] != plan[key] for key in (*SIMULATOR, "category")):
+        raise ValueError("Control logs use a different simulator")
+    if set(design["final_seeds"]).intersection(plan["holdout_seeds"] + plan["challenge_seeds"]):
+        raise ValueError("New evaluation overlaps the control's previous test cohort")
+    for point, paths in zip(ENDPOINTS, logs):
+        for seed, path in zip(plan["training_seeds"], paths):
+            doc, sha = _read(path)
+            spec = plan["control"][str(seed)][point]
+            if (
+                sha != spec["log_sha256"] or doc["seed"] != seed or doc["actor_sha256"] != spec["actor_sha256"]
+                or doc["evaluation_policy_step"] != spec["step"]
+            ):
+                raise ValueError(f"Control checkpoint differs from the registered {point} policy for seed {seed}")
+    return design["checkpoints"]
+
+
+def _run(folder, plan, plan_sha, seed, control_rounds):
+    frozen, frozen_sha = _read(folder / "training" / str(seed) / "frozen.json")
+    evaluation, evaluation_sha = _read(folder / "evaluation" / f"{seed}.json")
+    candidate = candidate_endpoints(plan, plan_sha, seed, frozen)
+    control = _endpoints(plan["control"][str(seed)], plan["budget"])
+    if control_rounds is not None:
+        rounds = [(row["step"], tuple(row["eval_seeds"])) for row in frozen["rounds"]]
+        if rounds != control_rounds:
+            raise ValueError("Control and candidate checkpoint schedules differ")
+        for point in ENDPOINTS:
+            actor = folder / "training" / str(seed) / f"{point}.pt"
+            if hashlib.sha256(actor.read_bytes()).hexdigest() != candidate[point]["actor_sha256"]:
+                raise ValueError(f"Candidate {point} weight digest changed for seed {seed}")
+    if (
+        evaluation["official"] is not False or type(evaluation["seed"]) is not int or evaluation["seed"] != seed
+        or evaluation["plan_sha256"] != plan_sha or evaluation["candidate_frozen_sha256"] != frozen_sha
+        or any(evaluation[field] != plan[field] for field in SIMULATOR)
+        or set(evaluation["policies"]) != set(POLICIES)
+    ):
+        raise ValueError(f"Evaluation disagrees with the plan or frozen candidate for training seed {seed}")
+
+    records, seen, scores = evaluation["policies"], {}, {}
+    physical_episodes = physical_steps = 0
+    for role in POLICIES:
+        family, point = role.split("_")
+        expected = (control if family == "control" else candidate)[point]
+        row = records[role]
+        digest = row["state_dict_sha256"]
+        if (
+            not _valid_hash(digest) or type(row["step"]) is not int
+            or any(row[key] != expected[key] for key in ("step", "actor_sha256"))
+        ):
+            raise ValueError(f"Evaluation used an unregistered {role} actor")
+        peer = seen.setdefault(digest, role)
+        reused = peer != role
+        if row["replayed_from"] != (peer if reused else None):
+            raise ValueError("Invalid duplicate-actor replay provenance")
+        if point == "selected" and row["step"] == plan["budget"] and records[f"{family}_last"]["state_dict_sha256"] != digest:
+            raise ValueError("Two different selected and last actors claim the same step")
+
+        scores[role] = {}
+        limit = DMC_CONTROL["episode_limit"]
+        for phase in PHASES:
+            batch = row[phase]
+            seeds, score = _mean(batch, batch["mean"])
+            steps = batch["steps"]
+            if (
+                seeds != tuple(plan[f"{phase}_seeds"]) or len(steps) != len(seeds)
+                or any(type(step) is not int or not 0 < step <= limit for step in steps)
+                or (plan["category"] == "dmc_state" and any(step != limit for step in steps))
+            ):
+                raise ValueError(f"Invalid {phase} episodes for training seed {seed}, {role}")
+            if reused:
+                if batch != records[peer][phase]:
+                    raise ValueError("Duplicate actors have different replayed episodes")
+            else:
+                physical_episodes += len(seeds)
+                physical_steps += sum(steps)
+            scores[role][phase] = score
+    return {"seed": seed, "scores": scores, "candidate_frozen_sha256": frozen_sha,
+            "evaluation_sha256": evaluation_sha, "episodes_executed": physical_episodes,
+            "steps_executed": physical_steps}
+
+
+def audit(folder, *, control_logs=None):
+    """Recompute paired seed differences from raw episodes and check frozen policy provenance."""
+    plan, plan_sha = _read(folder / "protocol.json")
+    seeds = _cohort(plan)
+    checkpoints = _check_control(plan, control_logs) if control_logs is not None else None
+    runs = [_run(folder, plan, plan_sha, seed, checkpoints) for seed in seeds]
+    comparisons = {}
+    for phase in PHASES:
+        comparisons[phase] = {}
+        for point in ENDPOINTS:
+            control = [row["scores"][f"control_{point}"][phase] for row in runs]
+            candidate = [row["scores"][f"candidate_{point}"][phase] for row in runs]
+            differences = [b - a for a, b in zip(control, candidate)]
+            comparisons[phase][point] = {
+                "control_mean": fmean(control), "candidate_mean": fmean(candidate),
+                "mean_delta": fmean(differences), "sample_std_delta": stdev(differences),
+                "deltas": differences,
+            }
+    return {"official": False, "environment": plan["environment"], "plan_sha256": plan_sha,
+            "training_seeds": seeds, "comparisons": comparisons, "runs": runs,
+            "weight_files_verified": control_logs is not None,
+            "episodes_executed": sum(row["episodes_executed"] for row in runs),
+            "steps_executed": sum(row["steps_executed"] for row in runs)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path, help="directory with the protocol, policy logs and episode results")
+    parser.add_argument("--control-logs", type=Path, help="check both methods' weights and original control logs")
+    args = parser.parse_args()
+    print(json.dumps(audit(args.folder, control_logs=args.control_logs), indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

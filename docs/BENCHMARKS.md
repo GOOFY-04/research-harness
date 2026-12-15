@@ -356,7 +356,7 @@ python -m harness.benchmarks.continual --suite \
 python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced
 ```
 
-省略第二个目录时复核单个方法。比较两种回放策略时，模拟器、学习器、预算、三个训练种子和每组评估种子须匹配。输出给出按种子重算的最终均值和配对差。该命令复核日志里记录的实验设计与逐回合数值，ResearchGym 的原生汇总仍由任务目录的 `grading/grade.py` 生成。
+省略第二个目录时复核单个方法。比较两种回放策略时，模拟器、学习器、预算、训练种子和每组评估种子须匹配。输出给出按种子重算的最终均值和配对差。该命令复核日志里记录的实验设计与逐回合数值，ResearchGym 的原生汇总仍由任务目录的 `grading/grade.py` 生成。
 
 比较两种 critic 宽度时，在两个日志目录后添加 `--compare-widths`。该模式要求回放策略和其余实验条件一致，输出同时记录两侧的宽度。
 
@@ -364,6 +364,16 @@ python -m harness.benchmarks.gym_replay logs/crossq-uniform logs/crossq-balanced
 
 `python -m harness.benchmarks.gym_replay --select-checkpoint logs/seed.json`
 
-用同一次训练同时保留末次权重和开发集选出的权重。冻结选择后，在同一组最终种子上评估两份权重。保存完整开发回合，并在所选策略的日志中记录开发检查点、策略步数和权重摘要。把同名的 `.pt` 权重文件和 JSON 日志放在同一目录。使用下列入口复核三个种子的配对成绩、检查点选择和权重摘要。
+用同一次训练同时保留末次权重和开发集选出的权重。冻结选择后，在同一组最终种子上评估两份权重。保存完整开发回合，并在所选策略的日志中记录开发检查点、策略步数和权重摘要。把同名的 `.pt` 权重文件和 JSON 日志放在同一目录。使用下列入口复核每个种子的配对成绩、检查点选择和权重摘要。
 
 `python -m harness.benchmarks.gym_replay --compare-checkpoints logs/last logs/selected`
+
+比较两种训练方法在新种子上的表现时，先将开发、留出和挑战种子及对照权重摘要写入 `protocol.json`。保存候选训练的完整开发记录和冻结权重摘要 `training/<seed>/frozen.json`，再将逐回合回报、步数和权重摘要写入 `evaluation/<seed>.json`。两个方法使用同样的留出种子和挑战种子。
+
+```bash
+python -m harness.benchmarks.gym_paired paired-run --control-logs original-run
+```
+
+该入口复核预先指定的种子、候选检查点的选择和评估记录绑定的权重摘要。它按训练种子重算末次及开发集所选两组权重的配对差，并统计实际执行的回合。同一个权重的重复回报必须与原记录一致。
+
+`--control-logs` 指向包含 `last/`、`selected/` 两套原始日志和权重的目录。启用后还会核对双方的权重文件、检查点时序以及原测试种子与新种子的独立性。只提供评估记录和冻结日志时可省略该参数，输出中的 `weight_files_verified` 会标明核验范围。
