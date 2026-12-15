@@ -506,4 +506,12 @@ python -m harness.benchmarks.asi_trials choice.json --trial solver run-a --trial
 
 ### 训练更新次数
 
+ResearchGym 的回放实验要区分与环境交互的次数和优化器的更新次数。
+
 ResearchGym 的 `gym_paired` 可按 `warmup_steps`、`updates_per_step`、`replay_batch_size`、`actor_every` 复核预热后均匀采样的训练量。登记完整计划后，每轮均须保留累计的 `critic_updates`、`actor_updates`、`critic_samples`，并在最终 `samples` 中保留两项更新次数、`batch` 和 `uniform`。相同交互次数下增加更新频率会增加训练开销，报告应同时给出这两个预算。
+
+### 土柱水量守恒
+
+`harness.benchmarks.soil_water.simulate(profile, site, rain_mm, pet_mm)` 接受逐层属性、站点参数、逐日降水和潜在蒸散量。按站点步长求解三对角线性系统，返回每天结束时的各层体积含水量、地下水位和储量，以及入渗、地表径流、净补给、基流、向下排水和实际蒸散六项日通量。土壤和含水层之间的净补给可能为负，核算总水量时只扣除径流、基流和实际蒸散。
+
+本实现适用于未冻结的分层土柱，假定日内均匀降水、指数型根系分布和固定给水度。导水率取上层饱和值并按界面相对含水量衰减。根深尺度 0.4 米等参数在公开样例上选择，跨站点应用需重新检验。控制方程背景见 [CLM 水文过程说明](https://files.cesm.ucar.edu/models/clm/4/CLM4_Tech_Note.pdf#page=164)。
