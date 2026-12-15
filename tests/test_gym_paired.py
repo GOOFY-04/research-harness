@@ -222,3 +222,20 @@ def test_horizon_contrast_checks_frozen_sampler(change):
     gym_paired._check_replay_spans(plan, log)
     with pytest.raises(ValueError, match="Frozen replay"):
         gym_paired._check_replay_spans(plan, {**log, **change})
+
+
+def test_exclusion_list_extends_legacy_registrations_and_rejects_repeats(tmp_path):
+    _paired_runs(tmp_path)
+    plan = json.loads((tmp_path / "protocol.json").read_bytes())
+    earlier = [tmp_path / f"run-{i}.json" for i in range(4)]
+    hashes = [_write(p, {**plan, "holdout_seeds": [100+i], "challenge_seeds": [200+i]})
+              for i, p in enumerate(earlier)]
+    plan.update(excluded_plan_sha256=hashes[0], additional_exclusion_sha256=hashes[1],
+                excluded_protocol_sha256=hashes[2:])
+    assert gym_paired.check_exclusions(plan, reversed(earlier)) == hashes
+    plan["excluded_protocol_sha256"] = [hashes[1]]
+    with pytest.raises(ValueError, match="distinct"):
+        gym_paired.check_exclusions(plan, earlier)
+    plan["excluded_protocol_sha256"] = hashes[2]
+    with pytest.raises(ValueError, match="list"):
+        gym_paired.check_exclusions(plan, earlier)

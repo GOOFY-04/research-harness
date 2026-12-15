@@ -267,6 +267,10 @@ def check_exclusions(plan, protocols):
     """Verify all registered earlier evaluation cohorts against the new one."""
     fields = ("excluded_plan_sha256", "additional_exclusion_sha256")
     expected = [plan[name] for name in fields if name in plan]
+    additional = plan.get("excluded_protocol_sha256", [])
+    if not isinstance(additional, list):
+        raise ValueError("Expected a list of exclusion digests")
+    expected.extend(additional)
     if (not expected or any(not _valid_hash(key) for key in expected)
             or len(expected) != len(set(expected))):
         raise ValueError("Expected distinct registered exclusion digests")
