@@ -59,6 +59,33 @@ def _check_replay_spans(plan, frozen):
         raise ValueError("Replay span counts disagree with episode boundaries")
 
 
+def _check_update_counts(plan, frozen):
+    """Audit cumulative learner work separately from the environment budget."""
+    schedule = ("warmup_steps", "replay_batch_size", "actor_every")
+    if not any(field in plan for field in schedule):
+        return  # Older protocols registered no counters.
+    if any(type(plan.get(k)) is not int or plan[k] < int(k != "warmup_steps")
+           for k in (*schedule, "updates_per_step")) or plan["warmup_steps"] >= plan["budget"]:
+        raise ValueError("Invalid learner schedule")
+    batch = plan["replay_batch_size"]
+
+    def check(row, step, *, total=False):
+        updates = max(0, step - plan["warmup_steps"]) * plan["updates_per_step"]
+        expected = {"critic_updates": updates, "actor_updates": updates // plan["actor_every"]}
+        if total:
+            expected.update(batch=batch, uniform=updates * batch)
+        else:
+            expected["critic_samples"] = updates * batch
+        if not isinstance(row, dict) or any(
+            type(row.get(k)) is not int or row[k] != v for k, v in expected.items()
+        ):
+            raise ValueError(f"Learner counters disagree with the schedule at step {step}")
+
+    for row in frozen["rounds"]:
+        check(row, row["step"])
+    check(frozen.get("samples"), plan["budget"], total=True)
+
+
 def candidate_endpoints(plan, plan_sha, seed, frozen):
     """Verify that the recorded candidate selection follows its fixed development cohort."""
     if (
@@ -74,6 +101,7 @@ def candidate_endpoints(plan, plan_sha, seed, frozen):
     _check_replay_spans(plan, frozen)
     rounds = frozen["rounds"]
     best = select_development_checkpoint(rounds)
+    _check_update_counts(plan, frozen)
     if rounds[-1]["step"] != plan["budget"] or best["development_seeds"] != plan["development_seeds"]:
         raise ValueError("Candidate did not complete the budget with its registered development seeds")
     endpoints = _endpoints(frozen["policies"], plan["budget"])

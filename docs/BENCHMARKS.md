@@ -492,3 +492,18 @@ uptake, resistance, ci, conductance, evaluations = leaf_response(
 ```
 
 求解器从给定初值计算一次扩散压力。如果落在物理区间内，优先尝试这个值，然后二分求根。最后一项是方程求值次数。夜间仍计算呼吸通量，净同化不为正时采用截距导度。该实现假设叶温等于气温，不涉及冠层能量平衡。
+
+### 按开发分数选定 ASI 程序
+
+在接触迁移输入前，列出同一公开任务的全部候选。每个目录都应来自一次独立的单题运行，保留工作区、原生结果和公开评分报告。
+
+```bash
+python -m harness.benchmarks.asi_trials choice.json --trial solver run-a --trial baseline run-b
+python -m harness.benchmarks.asi_trials choice.json --trial solver run-a --trial baseline run-b --transfer selected-42
+```
+
+第一条命令以独占创建方式保存所有试验的摘要，优先选择完整的最高分，平局按命令行顺序。硬门槛失败、裁判缺失或输入不一致时停止。有效的零分会保留。第二条命令按原顺序重新核对每次试验的公开输入、程序、结果和报告，再校验选定程序在迁移运行中的摘要、镜像和输出文件。记录不能独立证明输入的下载时间，运行方应另存时间和来源记录。迁移分数保留为空。
+
+### 训练更新次数
+
+ResearchGym 的 `gym_paired` 可按 `warmup_steps`、`updates_per_step`、`replay_batch_size`、`actor_every` 复核预热后均匀采样的训练量。登记完整计划后，每轮均须保留累计的 `critic_updates`、`actor_updates`、`critic_samples`，并在最终 `samples` 中保留两项更新次数、`batch` 和 `uniform`。相同交互次数下增加更新频率会增加训练开销，报告应同时给出这两个预算。

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from harness.benchmarks import asi_direct, asi_transfer
+from harness.benchmarks import asi_direct, asi_transfer, asi_trials, feedback
 
 
 def test_rootless_namespace_maps_the_user_and_requires_the_matching_owner():
@@ -136,6 +136,101 @@ def write_run(folder, seed, *, script=b"print(3)", image=None):
                       instance_count=1, results=[score])
         (folder / "local_score_seed31415.json").write_text(json.dumps(report))
     return outputs
+
+
+def _trial(folder, score=0, script=b"print(3)", **kwargs):
+    write_run(folder, 31415, script=script, **kwargs)
+    workspace = folder / "instances/_workspaces/math.unit__seed31415/workspace_b4"
+    (workspace / "data").mkdir(parents=True)
+    (workspace / "prompt.md").write_bytes(b"Compute")
+    (workspace / "data/input").write_bytes(b"123")
+    (workspace / "reference").mkdir()
+    (workspace / "reference/truth").write_bytes(b"private")
+    (folder / "run_metadata.json").write_text(json.dumps({
+        "task_versions": {"math.unit": "1.0"}, "framework_version": "0.3.0"}))
+    path = folder / "local_score_seed31415.json"
+    data = json.loads(path.read_bytes())
+    data["results"][0].update(
+        hard_gates_passed=True, final_score=score,
+        score_results=[dict(scorer_name="numerical:relative_l2", score=score, max_score=100)])
+    path.write_text(json.dumps(data))
+    return workspace
+
+
+def test_freeze_selects_score_first_and_preserves_ties_and_zero(tmp_path):
+    a, b, c, d = (tmp_path / k for k in "abcd")
+    _trial(a)
+    workspace = _trial(b, 94, b"print(2)")
+    _trial(c, 94)
+    write_run(d, 42, script=b"print(2)")
+    runs = [("a", a), ("b", b), ("c", c)]
+    record = asi_trials.select(runs)
+    assert record["frozen_method"] == "b" and record["trials"][0]["public_score"] == 0
+    assert record["seed42_score"] is None and "private" not in json.dumps(record)
+    (workspace / "reference/truth").unlink()
+    assert asi_trials.verify(record, runs, d)["frozen_method"] == "b"
+    for changed in (list(reversed(runs)), runs[1:]):
+        with pytest.raises(ValueError, match="changed"):
+            asi_trials.verify(record, changed, d)
+    record["frozen_method"] = "c"
+    with pytest.raises(ValueError, match="changed"):
+        asi_trials.verify(record, runs, d)
+
+
+@pytest.mark.parametrize("field", ["prompt.md", "data/input", "version", "image", "scale", "score",
+                                   "incomplete", "program", "output", "duplicate", "unsafe"])
+def test_freeze_detects_mismatched_or_changed_trials(tmp_path, field):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _trial(a, 3)
+    work = _trial(b, 2)
+    runs = [("a", a), ("b", b)]
+    record = asi_trials.select(runs)
+    if field in ("prompt.md", "data/input"):
+        (work / field).write_bytes(b"changed")
+    elif field == "version":
+        meta = b / "run_metadata.json"
+        meta.write_text(meta.read_text().replace("1.0", "1.1"))
+    elif field == "image":
+        result, = b.glob("math.unit/*.json")
+        result.write_text(result.read_text().replace("0" * 64, "1" * 64))
+    elif field in ("score", "scale", "incomplete"):
+        path = b / "local_score_seed31415.json"
+        report = json.loads(path.read_bytes())
+        report["results"][0].update({"score": {"final_score": 4}, "scale": {"max_score": 10},
+                                     "incomplete": {"score_results": []}}[field])
+        path.write_text(json.dumps(report))
+    elif field in ("program", "output"):
+        outputs, = b.glob("math.unit/*.outputs")
+        (outputs / ("solution.py" if field == "program" else "data.csv")).write_bytes(b"changed")
+    else:
+        runs[1] = ("a" if field == "duplicate" else "../unsafe", b)
+    with pytest.raises(ValueError):
+        asi_trials.verify(record, runs, tmp_path / "absent")
+
+
+def test_freeze_cli_refuses_overwrite(tmp_path, monkeypatch):
+    _trial(tmp_path / "run")
+    path = tmp_path / "frozen.json"
+    monkeypatch.setattr(sys, "argv", ["asi_trials", str(path), "--trial", "x", str(tmp_path / "run")])
+    asi_trials.main()
+    assert json.loads(path.read_bytes())["frozen_method"] == "x"
+    with pytest.raises(FileExistsError):
+        asi_trials.main()
+
+
+@pytest.mark.parametrize("name, label, metric", [
+    ("farquhar_coupled_process_score", "A_sun", "relative_l2"),
+    ("richards_topmodel_process_score", "flux_et_actual", "error"),
+    ("richards_topmodel_process_score", "water_balance_closure", "relative_residual"),
+])
+def test_soil_and_leaf_feedback_only_reports_known_aggregates(name, label, metric):
+    good = {"score": 2, metric: .4, "secret": 9, "samples": [8]}
+    component = dict(scorer_name=name, score=2, max_score=97, details={label: good, "private": good})
+    assert list(feedback._score_lines(component)) == [
+        f"{name}: 2 / 97", f"{label}: score 2", f"{label}: {metric} 0.4",
+    ]
+    good[metric] = float("inf")
+    assert len(list(feedback._score_lines(component))) == 2
 
 
 def test_transfer_checks_real_outputs_and_keeps_the_second_seed_unscored(tmp_path):

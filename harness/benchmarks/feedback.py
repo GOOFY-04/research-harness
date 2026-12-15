@@ -195,6 +195,27 @@ def _score_lines(component):
                 if _number(mean) and 0 <= mean <= 1:
                     yield f"{key}: fraction {mean}"
         return
+    if name in {"farquhar_coupled_process_score", "richards_topmodel_process_score"}:
+        if name == "farquhar_coupled_process_score":
+            metrics = dict.fromkeys((
+                "A_sun", "A_shade", "rs_sun", "rs_shade", "ci_sun", "gs_sun",
+                "case_ci_final", "case_A_final", "case_rs_final",
+            ), "relative_l2")
+        else:
+            metrics = dict.fromkeys((
+                "soil_moisture_profile", "soil_moisture_daily_change", "water_table_correlation",
+                "water_table_level", "flux_recharge", "flux_et_actual", "flux_infiltration",
+                "flux_runoff_surface", "flux_baseflow",
+            ), "error")
+            metrics["water_balance_closure"] = "relative_residual"
+        for label, metric in metrics.items():
+            value = details.get(label)
+            if isinstance(value, dict) and _number(value.get("score")):
+                yield f"{label}: score {value['score']}"
+                error = value.get(metric)
+                if _number(error) and error >= 0:
+                    yield f"{label}: {metric} {error}"
+        return
     # Some scorers wrap every channel in a single custom component. Expose
     # just the aggregate points, never raw labels, per-record data or messages.
     for label, value in details.items():

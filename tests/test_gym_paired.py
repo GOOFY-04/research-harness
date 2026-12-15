@@ -115,6 +115,38 @@ def test_registered_learner_settings_must_match_each_seed(tmp_path):
             gym_paired.candidate_endpoints(plan, log["plan_sha256"], 11, {**log, field: changed})
 
 
+def _learner_run(tmp_path):
+    _paired_runs(tmp_path)
+    plan = json.loads((tmp_path / "protocol.json").read_bytes())
+    log = json.loads((tmp_path / "training/11/frozen.json").read_bytes())
+    plan.update(warmup_steps=2000, updates_per_step=2, actor_every=3, replay_batch_size=256)
+    log.update(updates_per_step=2, samples=dict(critic_updates=196000, actor_updates=65333,
+                                               uniform=50176000, batch=256))
+    for row in log["rounds"]:
+        updates = 2 * max(0, row["step"] - 2000)
+        row.update(critic_updates=updates, actor_updates=updates // 3, critic_samples=updates * 256)
+    gym_paired.candidate_endpoints(plan, log["plan_sha256"], 11, log)
+    return plan, log
+
+
+@pytest.mark.parametrize("field", ["critic_updates", "actor_updates", "critic_samples", "batch", "uniform"])
+def test_registered_updates_at_each_checkpoint_and_total(tmp_path, field):
+    plan, log = _learner_run(tmp_path)
+    target = log["samples"] if field in ("batch", "uniform") else log["rounds"][0]
+    target[field] += 1
+    with pytest.raises(ValueError, match="counters"):
+        gym_paired.candidate_endpoints(plan, log["plan_sha256"], 11, log)
+
+
+@pytest.mark.parametrize("field, value", [("warmup_steps", -1), ("warmup_steps", 100000),
+                                          ("actor_every", False), ("replay_batch_size", 0)])
+def test_update_schedule_must_be_complete_and_valid(tmp_path, field, value):
+    plan, log = _learner_run(tmp_path)
+    for invalid in ({**plan, field: value}, {k: v for k, v in plan.items() if k != field}):
+        with pytest.raises(ValueError, match="schedule"):
+            gym_paired.candidate_endpoints(invalid, log["plan_sha256"], 11, log)
+
+
 def test_sensitivity_omits_entire_seed_pairs_and_keeps_zeros(tmp_path):
     _paired_runs(tmp_path)
     summary = gym_paired.audit(tmp_path)
