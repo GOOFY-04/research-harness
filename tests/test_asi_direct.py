@@ -431,3 +431,59 @@ def test_incomplete_judge_still_requires_exact_transfer(tmp_path):
     (files / "data.csv").write_text("tampered")
     with pytest.raises(ValueError, match="digest"):
         asi_transfer.audit_transfer(a, b, report_incomplete=True)
+
+
+def _missing_image_trial(folder, points, *, name="multimodal:vlm_judge", missing=1):
+    _trial(folder, script=b"print(3)")
+    path = folder / "local_score_seed31415.json"
+    report = json.loads(path.read_bytes())
+    row, = report["results"]
+    scores = [dict(scorer_name="numerical", score=points, max_score=90),
+              dict(scorer_name=name, score=0, max_score=5),
+              dict(scorer_name=name, score=0, max_score=5)]
+    scores[missing]["details"] = {"evaluator_unavailable": True}
+    row.update(evaluation_status="evaluation_invalid", scorer_internal_error=True,
+               final_score=None, soft_gate_failures=0, score_results=scores)
+    path.write_text(json.dumps(report))
+
+
+def test_missing_image_judge_is_opt_in_and_never_becomes_a_total(tmp_path):
+    a, b, transfer = (tmp_path / name for name in "abt")
+    _missing_image_trial(a, 0)
+    _missing_image_trial(b, 84)
+    runs = [("a", a), ("b", b)]
+    with pytest.raises(ValueError, match="complete"):
+        asi_trials.select(runs)
+    record = asi_trials.select(runs, allow_missing_judge=True)
+    assert record["frozen_method"] == "b"
+    assert record["trials"][0]["available_points"] == 0
+    assert record["trials"][1]["available_max"] == 95
+    assert record["trials"][1]["public_score"] is None
+    write_run(transfer, 42, script=b"print(3)")
+    pair, = asi_trials.verify(record, runs, transfer)["pairs"]
+    assert pair["public_score"] is pair["public_max"] is None
+    record["trials"][1]["available_points"] += 1
+    with pytest.raises(ValueError, match="changed"):
+        asi_trials.verify(record, runs, transfer)
+
+
+@pytest.mark.parametrize("case", ["mixed", "position", "numeric", "gates", "scale", "failure"])
+def test_missing_judge_rejects_mismatched_evidence(tmp_path, case):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _missing_image_trial(a, 0)
+    if case == "mixed":
+        _trial(b)
+    else:
+        _missing_image_trial(b, 84, missing={"position": 2, "numeric": 0}.get(case, 1))
+        path = b / "local_score_seed31415.json"
+        report = json.loads(path.read_bytes())
+        row, = report["results"]
+        if case == "gates":
+            row["soft_gate_failures"] = 1
+        if case == "scale":
+            row["score_divisor"] = 2
+        if case == "failure":
+            row["score_results"][1]["details"] = {"scorer_internal_error": True}
+        path.write_text(json.dumps(report))
+    with pytest.raises(ValueError):
+        asi_trials.select([("a", a), ("b", b)], allow_missing_judge=True)
