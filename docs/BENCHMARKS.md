@@ -449,3 +449,18 @@ survival = (traces > 0).mean(axis=2)
 `harness.benchmarks.flow_transfer.transfer_excess` 在对数通量轴上拟合相邻浓度的实测曲线。低通量端根据体相超额黏度的比值缩放，高通量端根据浓度比缩放。参数 `gate` 为每个目标通量上物理模型给出的激活程度，范围是 0 到 1。函数在对数阻力空间给实测曲线 75% 的权重，给物理模型 25%。
 
 选择方法时分别执行整浓度留出和低浓度向高浓度外推。每折的物理参数只在可见组上拟合，整条曲线从训练数据中移除。验证浓度以内的表现无法保证更高浓度下的准确度。
+
+## 二维自旋和畴的生长
+
+`harness.benchmarks.coarsening` 对边长为偶数的正方形格点做周期边界下的 Glauber 更新。每一步先更新偶子格，再更新奇子格。在各自的子格上按行优先顺序为每个格点生成一次随机数。改变记录时刻不会改变轨迹。
+
+```python
+from harness.benchmarks.coarsening import RadialStatistics, evolve
+
+stats = RadialStatistics(len(initial_state))
+for step, field in evolve(initial_state, temperature, seed, [10, 100, 1000]):
+    density, correlation, spectrum = stats.measure(field)
+    print(step, density, correlation[0], stats.counts @ spectrum)
+```
+
+界面密度是自旋相反的相邻格点对所占比例。功率谱保留零频，按半径四舍五入分组。各组均值乘以对应模式数后求和应等于格点总数。连通相关函数去掉零频并归一化，完全一致的自旋场没有涨落，返回全零。温度涨落、有限尺寸与饱和会改变尺度估计，拟合生长指数时需要记录采用的尺度定义和时间区间。理论背景可参考 [Bray 关于相序动力学的综述](https://arxiv.org/abs/cond-mat/9501089)。
